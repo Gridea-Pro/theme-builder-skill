@@ -1168,7 +1168,9 @@ STARTER_CSS = textwrap.dedent("""\
         margin: 0 auto;
     }
 
-    /* --- 二级菜单（menu.children） --- */
+    /* --- 二级菜单（menu.children） ---
+       悬停或键盘聚焦（:focus-within）时展开。触屏设备上点父菜单会直接跳转，
+       子菜单不好点到；需要支持手机的主题请自己加点击展开的逻辑。 */
     .nav-item {
         position: relative;
     }

@@ -77,6 +77,18 @@ class Issue:
 # Utility: extract template tag contents
 # ---------------------------------------------------------------------------
 
+def _mask_strings(text):
+    """把标签内的字符串字面量换成 "S"，只用于检查运算符写法。"""
+    return re.sub(r'"[^"]*"|\'[^\']*\'', '"S"', text)
+
+
+# `not X in Y`：X 可以是字符串、变量、带过滤器的变量（link|lower）或括号包住的单个值（(link)）。
+# `not (x in y)` 不会命中，因为右括号后面不是 in。
+_NOT_X_IN_RE = re.compile(
+    r"""\bnot\s+(?:\([^()]*\)|(?:"[^"]*"|'[^']*'|[\w.]+)(?:\|\w+(?::(?:"[^"]*"|'[^']*'|[\w.]+))?)*)\s+in\b"""
+)
+
+
 def _extract_jinja2_tags(content):
     """Yield (line_no, tag_type, inner_text) for {{ }}, {% %}, {# #} tags."""
     patterns = [
@@ -179,8 +191,11 @@ def _validate_jinja2(filepath, content, theme_dir):
                 "Pongo2 不支持 'is defined' 测试"
             ))
 
+        # 字符串字面量先换成占位，免得 "do not show in list" 这类文字被当成运算符
+        code = _mask_strings(inner)
+
         # ERROR: 'not in' operator — Pongo2 uses 'not x in y'
-        if re.search(r"\bnot\s+in\b", inner):
+        if re.search(r"\bnot\s+in\b", code):
             issues.append(Issue(
                 ERROR, rel, line_no,
                 "Pongo2 不支持 'not in'，请写成 not (x in y)，括号不能省"
@@ -237,7 +252,7 @@ def _validate_jinja2(filepath, content, theme_dir):
 
         # ERROR: `not X in Y` — Pongo2 先算 not X，再拿布尔值去 in，结果几乎恒为假
         if tag_type in ("block", "var"):
-            if re.search(r"""\bnot\s+(?:"[^"]*"|'[^']*'|[\w.]+)\s+in\b""", inner):
+            if _NOT_X_IN_RE.search(code):
                 issues.append(Issue(
                     ERROR, rel, line_no,
                     "Pongo2 里 not 的优先级比 in 高，`not \"x\" in y` 会先算 not \"x\"，结果几乎恒为假；请写成 not (\"x\" in y)"
@@ -624,6 +639,8 @@ def _validate_cross_engine(theme_dir, engine):
         return issues
 
     raw_engine = config.get("engine") or config.get("templateEngine")
+    if isinstance(raw_engine, str):
+        raw_engine = raw_engine.strip()
     if "engine" not in config and "templateEngine" in config:
         issues.append(Issue(
             WARN, "config.json", None,
@@ -801,6 +818,8 @@ def validate_theme(theme_dir):
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
             engine = config.get("engine") or config.get("templateEngine")
+            if isinstance(engine, str):
+                engine = engine.strip()  # 与 render/factory.go 一致，先去掉首尾空格
         except Exception:
             engine = None
 

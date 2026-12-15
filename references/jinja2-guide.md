@@ -53,7 +53,7 @@
 **关键规则**：
 - `{{ }}` 内的内容会被自动 HTML 转义
 - 要输出 HTML 原文必须使用 `|safe` filter
-- 标签可以跨行（Gridea Pro 1.4 的引擎能正常解析），但写在一行更好读
+- 标签可以跨行（Pongo2 本身不允许，Gridea Pro 的 SanitizingLoader 在解析前会把标签内的换行换成空格），但写在一行更好读
 
 ### 1.2 注释
 
@@ -460,7 +460,7 @@ Pongo2 不支持 `{% macro %}` 和 `{% call %}`。使用 `{% include %}` 配合�
 
 #### 差异 10：标签跨行可以用，但建议单行
 
-在 Gridea Pro v1.4.0 的真实引擎里，跨行的 `{% %}` 和 `{{ }}` 都能正常解析（已验证 `{% if a\n and b %}` 和跨行的 `{% set %}`）。写在一行只是为了好读，不是硬性要求，`validate_syntax.py` 也不再为此报警告。
+Pongo2 本身的词法解析器不允许在 `{% %}`、`{{ }}`、`{# #}` 标签内部换行（直接用 Pongo2 会报 `Newline not allowed within tag`）。Gridea Pro 内置了 SanitizingLoader（`backend/internal/render/jinja2_loader.go`，v1.0 起就有），会在解析前把标签内的换行替换成空格，所以在 Gridea Pro 里跨行标签能正常渲染。写在一行只是为了好读，不是硬性要求，`validate_syntax.py` 也不再为此报警告。
 
 ```jinja2
 {# 能用 #}
@@ -470,6 +470,8 @@ Pongo2 不支持 `{% macro %}` 和 `{% call %}`。使用 `{% include %}` 配合�
 {# 更好读 #}
 {% if post.title and post.date %}
 ```
+
+> **注意**：SanitizingLoader 在清理时还会把标签内相邻的两个空格合成一个，标签里的字符串字面量也会受影响。比如 `{% if x == "a  b" %}` 实际比较的是 `"a b"`。标签里的字符串不要依赖连续空格。
 
 #### 差异 11：Include 路径规则
 
@@ -543,7 +545,7 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 {% if not ("about" in post.link) %}
 ```
 
-> 以前这里写的是“标签内换行会解析失败”。在 Gridea Pro v1.4.0 里跨行标签能正常解析，见差异 10。
+> 以前这里写的是“标签内换行会解析失败”。在 Gridea Pro 里，SanitizingLoader 会在解析前把标签内的换行换成空格，跨行标签能正常渲染，见差异 10。
 
 #### 3. 使用了 macro / call
 
