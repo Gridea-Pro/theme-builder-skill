@@ -32,6 +32,7 @@
   - 三种脚手架的 head 加上 RSS 的 `<link rel="alternate">`（引擎不注入）。
   - 文档：博客列表页路径改为 `/<postPath>/`（默认 `/post/`）；降级页只在 `index` / `post` 出错时生成，其余页面出错是直接跳过；`.SiteTitle` / `siteTitle` 只在文章、标签、分类页有值；哪些数组会是 `null`；SEO 首页标题、description 没有开关、`pages/` description 的写法要求。
   - CI 固定拉取 Gridea Pro v1.4.0。
+  - 复审后：上下篇检查不再误报没有“推荐阅读”的主题（mock 第一篇的推荐阅读不再包含它的下一篇）；测试程序的归档页文章列表也按日期排序；引擎推断的 `.html` 嗅探改用 Gridea Pro 同款规则，`engine` 写了无效值时和 Gridea Pro 一样按文件推断并给出警告。
 
 ### Added
 

@@ -153,18 +153,18 @@
       "fileName": "gridea-pro-theme-guide",
       "relatedPosts": [
         {
-          "title": "没有封面图和标签的文章",
-          "link": "/post/no-cover-no-tags/",
-          "fileName": "no-cover-no-tags",
-          "feature": "",
-          "dateFormat": "2026年02月27日"
+          "title": "Go 语言并发编程入门",
+          "link": "/post/go-concurrency/",
+          "fileName": "go-concurrency",
+          "feature": "/post-images/go-concurrency.jpg",
+          "dateFormat": "2026年02月20日"
         },
         {
-          "title": "这是一个非常非常长的文章标题用于测试在各种布局下标题是否会正确换行或截断而不会破坏整体页面布局设计",
-          "link": "/post/very-long-title/",
-          "fileName": "very-long-title",
-          "feature": "/post-images/long-title.jpg",
-          "dateFormat": "2026年02月26日"
+          "title": "CSS Grid 布局实战",
+          "link": "/post/css-grid/",
+          "fileName": "css-grid",
+          "feature": "",
+          "dateFormat": "2026年02月18日"
         }
       ]
     },

@@ -94,7 +94,10 @@ def load_mock_data(mock_data_path, theme_dir):
 # ---------------------------------------------------------------------------
 
 def guess_engine_from_files(theme_dir):
-    """按 render/factory.go 的规则，从 templates/ 根目录的文件猜引擎。"""
+    """按 render/factory.go 的规则，从 templates/ 根目录的文件猜引擎。
+
+    .html 的嗅探和引擎一样：只看每个文件前 8KB，匹配 {%[-\\s]*[A-Za-z_]。
+    """
     templates_dir = os.path.join(theme_dir, "templates")
     try:
         names = [n for n in os.listdir(templates_dir) if os.path.isfile(os.path.join(templates_dir, n))]
@@ -111,9 +114,10 @@ def guess_engine_from_files(theme_dir):
     if htmls:
         for n in htmls:
             try:
-                with open(os.path.join(templates_dir, n), "r", encoding="utf-8", errors="ignore") as f:
-                    if re.search(r"\{%.*?%\}", f.read(), re.S):
-                        return "jinja2"
+                with open(os.path.join(templates_dir, n), "rb") as f:
+                    head = f.read(8 * 1024)
+                if re.search(rb"\{%[-\s]*[A-Za-z_]", head):
+                    return "jinja2"
             except OSError:
                 pass
         return "go"
@@ -142,8 +146,9 @@ def detect_engine(theme_dir):
         return engine
     engine = aliases.get(raw)
     if engine is None:
-        print(f"  {_C['R']}❌{_C['0']} config.json 中 engine 值无效: '{raw}'（应为 jinja2 / go / ejs）")
-        sys.exit(1)
+        engine = guess_engine_from_files(theme_dir)
+        print(f"  {_C['Y']}⚠️{_C['0']}  config.json 中 engine 值无效: '{raw}'（应为 jinja2 / go / ejs）。"
+              f"Gridea Pro 会忽略它、按模板文件推断，这里同样推断为 {engine}；validate_syntax.py 会把它报为错误")
     return engine
 
 
@@ -679,9 +684,8 @@ def check_post_nav(results, mock_data):
         html = f.read()
     for key, label in (("prevPost", "上一篇"), ("nextPost", "下一篇")):
         link = (posts[0].get(key) or {}).get("link")
-        # 同一链接也可能出现在推荐阅读里，所以按出现次数判断
-        in_related = sum(1 for r in (posts[0].get("relatedPosts") or []) if r.get("link") == link)
-        if link and html.count(f'href="{link}"') <= in_related:
+        # 内置 mock 里第一篇的推荐阅读不含它的上一篇 / 下一篇，链接没出现就是导航没输出
+        if link and link not in html:
             item["warnings"].append(f"文章页没有输出{label}链接 {link}（检查上下篇导航的判断条件）")
             item["status"] = "WARN"
 

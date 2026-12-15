@@ -101,8 +101,11 @@ func pageData(base *tpl.TemplateData, page string) *tpl.TemplateData {
 			d.SiteTitle = d.Post.Title + " | " + site
 		}
 	case "archives":
-		d.Posts = visible(base.Posts)
-		d.Archives = archives(d.Posts)
+		// 引擎把排好序的列表同时用于分组和 posts（EJS / Jinja2 主题会直接读 posts）
+		sorted := visible(base.Posts)
+		sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date.After(sorted[j].Date) })
+		d.Posts = sorted
+		d.Archives = archives(sorted)
 	case "tag":
 		var ps []tpl.PostView
 		for _, p := range visible(base.Posts) {
