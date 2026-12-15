@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<head>
+    {{ template "head" . }}
+    <title>友情链接 | {{ .ThemeConfig.SiteName }}</title>
+</head>
+<body class="links">
+    {{ template "header" . }}
+
+    <main class="site-main">
+        <div class="links-page">
+            <h1 class="page-title">友情链接</h1>
+            <div class="links-list">
+                {{ range .Site.CustomConfig.links }}
+                <a class="link-item" href="{{ .siteLink }}" target="_blank" rel="noopener">
+                    {{ if .avatar }}<img src="{{ .avatar }}" alt="{{ .siteName }}">{{ end }}
+                    <div>
+                        <div class="link-name">{{ .siteName }}</div>
+                        {{ if .description }}<div class="link-desc">{{ .description }}</div>{{ end }}
+                    </div>
+                </a>
+                {{ else }}
+                <p>暂无友情链接。</p>
+                {{ end }}
+            </div>
+        </div>
+    </main>
+
+    {{ template "footer" . }}
+</body>
+</html>

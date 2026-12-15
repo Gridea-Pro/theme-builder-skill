@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<head>
+    {{ template "head" . }}
+    <title>关于 | {{ .ThemeConfig.SiteName }}</title>
+</head>
+<body class="about">
+    {{ template "header" . }}
+
+    <main class="site-main">
+        <div class="about-page">
+            <h1 class="page-title">关于</h1>
+            <div class="about-content">
+                {{ with .Site.CustomConfig.avatar }}<img class="about-avatar" src="{{ . }}" alt="avatar">{{ end }}
+                <p>{{ .ThemeConfig.SiteDescription }}</p>
+            </div>
+        </div>
+    </main>
+
+    {{ template "footer" . }}
+</body>
+</html>

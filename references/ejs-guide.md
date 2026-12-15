@@ -32,7 +32,7 @@ EJS 有四种核心标签，区别在于输出方式：
 <%# 这是注释，不会出现在输出中 %>
 
 <% /* 执行 JavaScript 代码，不输出 */ %>
-<% var title = config.siteName; %>
+<% var title = themeConfig.siteName; %>
 
 <%= value %>   <%# 转义输出：HTML 特殊字符会被转义 %>
 <%- value %>   <%# 原始输出：直接输出 HTML，不转义 %>
@@ -54,23 +54,23 @@ EJS 有四种核心标签，区别在于输出方式：
 
 ### 1.2 变量访问
 
-Gridea 的 EJS 模板中，变量使用 **camelCase**（小驼峰）命名：
+Gridea Pro 的 EJS 渲染器把 `TemplateData` 先 `json.Marshal` 再交给 EJS（`backend/internal/render/ejs_renderer.go`），
+所以变量名就是 JSON 的 **camelCase** 键，**没有** Jinja2 那套 `config` / `theme_config` / `links` 别名：
 
 ```ejs
-<%# 站点配置 %>
-<h1><%= config.siteName %></h1>
-<p><%= config.siteDescription %></p>
-<img src="<%= config.avatar %>" alt="头像">
-<img src="<%= config.logo %>" alt="Logo">
-<a href="<%= config.domain %>">首页</a>
+<%# 站点设置（内置字段） %>
+<h1><%= themeConfig.siteName %></h1>
+<p><%= themeConfig.siteDescription %></p>
+<a href="<%= themeConfig.domain %>">首页</a>
 
-<%# 主题自定义配置 %>
-<%= theme_config.footerText %>
+<%# 主题自定义配置 + 头像（都在 site.customConfig 里） %>
+<img src="<%= site.customConfig.avatar %>" alt="头像">
+<%= site.customConfig.footerSlogan %>
 
 <%# 当前文章 %>
 <h1><%= post.title %></h1>
 <%- post.content %>
-<time><%= post.dateFormat %></time>
+<time datetime="<%= post.date %>"><%= post.dateFormat %></time>
 <a href="<%= post.link %>">永久链接</a>
 
 <%# 文章特色图片 %>
@@ -78,8 +78,8 @@ Gridea 的 EJS 模板中，变量使用 **camelCase**（小驼峰）命名：
   <img src="<%= post.feature %>">
 <% } %>
 
-<%# 标签 %>
-<% post.tags.forEach(function(tag) { %>
+<%# 标签（数组可能是 null，先兜底） %>
+<% (post.tags || []).forEach(function(tag) { %>
   <a href="<%= tag.link %>"><%= tag.name %></a>
 <% }); %>
 ```
@@ -88,34 +88,25 @@ Gridea 的 EJS 模板中，变量使用 **camelCase**（小驼峰）命名：
 
 | 变量 | 类型 | 说明 |
 |---|---|---|
-| `config.domain` | String | 站点域名 |
-| `config.siteName` | String | 站点名称 |
-| `config.siteDescription` | String | 站点描述 |
-| `config.avatar` | String | 头像地址 |
-| `config.logo` | String | Logo 地址 |
-| `theme_config` | Object | 主题 config.json 中 customConfig 的值 |
-| `menus` | Array | 导航菜单列表 |
-| `menus[i].name` | String | 菜单项名称 |
-| `menus[i].link` | String | 菜单项链接 |
-| `posts` | Array | 文章列表 |
-| `posts[i].title` | String | 文章标题 |
-| `posts[i].content` | String | 文章内容（HTML） |
-| `posts[i].date` | String | 文章日期 |
-| `posts[i].dateFormat` | String | 格式化后的日期 |
-| `posts[i].link` | String | 文章链接 |
-| `posts[i].tags` | Array | 文章标签列表 |
-| `posts[i].feature` | String | 特色图片 URL |
-| `posts[i].isTop` | Boolean | 是否置顶 |
-| `posts[i].hideInList` | Boolean | 是否在列表中隐藏 |
-| `post` | Object | 当前文章（文章详情页） |
-| `tags` | Array | 所有标签列表 |
-| `tags[i].name` | String | 标签名 |
-| `tags[i].link` | String | 标签链接 |
-| `tags[i].count` | Number | 标签下文章数 |
-| `tag` / `current_tag` | Object | 当前标签（标签页） |
-| `memos` | Array | 备忘录列表 |
-| `pagination.prev` | String | 上一页 URL |
-| `pagination.next` | String | 下一页 URL |
+| `themeConfig` | Object | 内置站点设置：`siteName`、`siteDescription`、`domain`、`footerInfo`（HTML）、`language`、`dateFormat`、`showFeatureImage`、`postPageSize`、各类路径等 |
+| `site.customConfig` | Object | 主题 config.json 里 customConfig 的值，外加 `avatar`、`links`（友链）等站点数据 |
+| `site.utils.now` | Number | 渲染时刻的 **Unix 秒数**；要用 Date 得 `new Date(site.utils.now * 1000)` |
+| `siteTitle` | String | 引擎拼好的页面标题（如「文章标题 \| 站点名」） |
+| `menus` | Array | 导航菜单：`name`、`link`、`openType`（`Internal` / `External`）、`children` |
+| `posts` | Array | 文章列表（字段同 `post`） |
+| `post` | Object | 当前文章：`title`、`content`、`abstract`、`description`、`date`、`dateFormat`、`link`、`tags`、`categories`、`feature`、`isTop`、`stats`、`toc`、`prevPost`、`nextPost`、`relatedPosts` |
+| `tags` / `categories` | Array | 所有标签 / 所有分类（分类带 `cover`、`description`） |
+| `tag` / `category` | Object | 当前标签 / 当前分类（tag / category 页） |
+| `archives` | Array | 按年份分组：**`group.Year` / `group.Posts`**（大写） |
+| `memos` | Array | 闪念列表：`id`、`content`、`tags`、`createdAt`、`createdAtISO` |
+| `pagination` | Object | `currentPage`、`totalPages`、`hasPrev`、`hasNext`、`prevURL`、`nextURL`（`prev` / `next` 是别名） |
+| `commentSetting` | Object | `showComment`、`commentPlatform`、各平台参数 |
+| `themePages` | Array | `templates/pages/` 下的独立页面名 |
+
+> ❌ `config`、`theme_config`、`links`、`now` 在 EJS 里都是 **undefined**，访问它们的属性会直接抛 `ReferenceError` / `TypeError`。
+>
+> 🔴 Go 的空切片序列化后是 **`null`** 而不是 `[]`：`archives.forEach` 在没有文章时会报
+> `Cannot read property 'forEach' of undefined or null`。循环数组一律写成 `(xxx || []).forEach(...)`。
 
 ### 1.3 条件判断
 
@@ -147,7 +138,7 @@ Gridea 的 EJS 模板中，变量使用 **camelCase**（小驼峰）命名：
 </div>
 
 <%# 存在性检查 %>
-<% if (typeof theme_config !== 'undefined' && theme_config.showSidebar) { %>
+<% if (site.customConfig.showSidebar) { %>
   <aside>侧边栏内容</aside>
 <% } %>
 ```
@@ -208,15 +199,21 @@ Gridea 的 EJS 模板中，变量使用 **camelCase**（小驼峰）命名：
 ### 1.5 Include（引入）
 
 ```ejs
-<%# 引入子模板，并传递数据 %>
-<%- include('./partials/header', { config: config, menus: menus }) %>
+<%# 引入子模板：当前页面的全部变量会自动带进去，不用手动传 %>
+<%- include('./includes/header') %>
 
-<%# 引入时可以传递所有需要的变量 %>
-<%- include('./partials/post-card', { post: post }) %>
+<%# 只有循环变量这类“局部”数据需要显式传 %>
+<%- include('./includes/post-card', { post: post }) %>
 
 <%# 页脚 %>
-<%- include('./partials/footer', { config: config, theme_config: theme_config }) %>
+<%- include('./includes/footer') %>
 ```
+
+**规则：**
+
+- 模板文件**必须是 `.ejs`**。Gridea Pro 的 EJS 渲染器只找 `name.ejs`（找不到再试不带扩展名的 `name`），**不认 `.html`**；把 EJS 模板存成 `.html` 会导致整站读不到模板
+- include 路径**相对当前文件**解析，可以省略 `.ejs`；`pages/about.ejs` 里要写 `include('../includes/header')`
+- 组件目录名不限，脚手架用 `includes/`
 
 **注意：** 必须使用 `<%-`（原始输出）而不是 `<%=`（转义输出），否则 include 返回的 HTML 会被转义。
 
@@ -309,19 +306,19 @@ Gridea Pro 中的 EJS 引擎运行在**受限的 JavaScript 环境**中，以下
 <% var content = fs.readFileSync('data.json', 'utf8'); %>
 
 <%# ✅ 所有数据都通过模板变量获取，无需文件操作 %>
-<%= config.siteName %>
+<%= themeConfig.siteName %>
 ```
 
 #### 3. include 路径错误
 
 ```ejs
 <%# ❌ 路径不存在或后缀错误，渲染失败 %>
-<%- include('partials/header') %>       <%# 缺少 ./ %>
+<%- include('./partials/header') %>     <%# 文件实际在 includes/ 下 %>
 <%- include('./partial/header') %>      <%# 目录名拼错 %>
-<%- include('./partials/header.ejs') %> <%# 可能需要也可能不需要后缀，取决于配置 %>
+<%- include('./includes/header.html') %> <%# 组件存成了 .html，EJS 渲染器不认 %>
 
-<%# ✅ 使用正确的相对路径 %>
-<%- include('./partials/header', { config: config }) %>
+<%# ✅ 使用相对当前文件的路径 %>
+<%- include('./includes/header') %>
 ```
 
 #### 4. 访问 undefined 变量的属性
@@ -390,10 +387,10 @@ Gridea Pro 中的 EJS 引擎运行在**受限的 JavaScript 环境**中，以下
 
 ```ejs
 <%# ❌ include 返回的 HTML 被转义 %>
-<%= include('./partials/header', { config: config }) %>
+<%= include('./includes/header') %>
 
 <%# ✅ 用 <%- 原始输出 %>
-<%- include('./partials/header', { config: config }) %>
+<%- include('./includes/header') %>
 ```
 
 #### 9. 循环空数组时无提示
@@ -463,7 +460,7 @@ Gridea Pro 中的 EJS 引擎运行在**受限的 JavaScript 环境**中，以下
 
 | EJS | Jinja2 (Pongo2) | 说明 |
 |---|---|---|
-| `<%- include('./partials/x') %>` | `{% include "partials/x.html" %}` | 引入子模板 |
+| `<%- include('./includes/x') %>` | `{% include "partials/x.html" %}` | 引入子模板 |
 | N/A | `{% extends "base.html" %}` | 模板继承（EJS 无此概念） |
 | N/A | `{% block content %}{% endblock %}` | 块定义（EJS 无此概念） |
 
@@ -479,14 +476,27 @@ Gridea Pro 中的 EJS 引擎运行在**受限的 JavaScript 环境**中，以下
 | `x.replace('a', 'b')` | `x\|replace:"a","b"` | 字符串替换 |
 | `JSON.stringify(x)` | `x\|json` | 转 JSON |
 | `encodeURIComponent(x)` | `x\|urlencode` | URL 编码 |
-| `new Date(x).toLocaleDateString()` | `x\|date:"2006-01-02"` | 日期格式化 |
+| `post.dateFormat` | `post.dateFormat` | 日期展示（两边都是格式化好的字符串；Jinja2 里 `post.date` 是字符串，**不能**接 `\|date:`） |
 
-### 4.6 完整代码对照
+### 4.6 变量名对照
+
+| EJS | Jinja2 (Pongo2) |
+|---|---|
+| `themeConfig.siteName` | `config.siteName` 或 `theme_config.siteName` |
+| `site.customConfig.primaryColor` | `theme_config.primaryColor` 或 `config.primaryColor` |
+| `site.customConfig.avatar` | `config.avatar` |
+| `site.customConfig.links` | `links` |
+| `new Date(site.utils.now * 1000)` | `now`（time.Time，可接 `\|date:"2006"`） |
+| `siteTitle` | 没有，自己拼：`{{ post.title }} \| {{ config.siteName }}` |
+| `tag` / `category` | `current_tag` / `current_category`（`tag` / `category` 也能用） |
+| `themePages` | `theme_pages` |
+
+### 4.7 完整代码对照
 
 **EJS 版本：**
 
 ```ejs
-<%- include('./partials/header', { config: config }) %>
+<%- include('./includes/header') %>
 <main>
   <% if (posts.length > 0) { %>
     <% posts.forEach(function(post) { %>
@@ -509,7 +519,7 @@ Gridea Pro 中的 EJS 引擎运行在**受限的 JavaScript 环境**中，以下
     <p>暂无文章</p>
   <% } %>
 </main>
-<%- include('./partials/footer', { config: config }) %>
+<%- include('./includes/footer') %>
 ```
 
 **对应 Jinja2 版本：**
@@ -583,15 +593,15 @@ cd themes/my-jinja2-theme
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}{{ config.siteName }}{% endblock %}</title>
-  <meta name="description" content="{{ config.siteDescription }}">
-  <link rel="stylesheet" href="/assets/styles/main.css">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/styles/main.css">
   {% block head %}{% endblock %}
 </head>
 <body>
   <header class="site-header">
     <div class="container">
-      {% if config.logo %}
-        <a href="/"><img src="{{ config.logo }}" alt="{{ config.siteName }}"></a>
+      {% if config.avatar %}
+        <a href="/"><img src="{{ config.avatar }}" alt="{{ config.siteName }}"></a>
       {% else %}
         <a href="/" class="site-title">{{ config.siteName }}</a>
       {% endif %}
@@ -709,288 +719,55 @@ find templates/ -name "*.ejs" -exec bash -c 'mv "$1" "${1%.ejs}.html"' _ {} \;
 
 ## 6. EJS 完整主题示例
 
-以下是一个最小但完整的 EJS 主题，供维护旧主题时参考。
-
-### 目录结构
+完整、可直接运行的 EJS 主题见 **`assets/starters/ejs/`**（由 `scripts/scaffold_theme.py --engine ejs` 生成，
+并用 Gridea Pro 的真实渲染器测过全部页面，含没有任何文章的空站点）。它的结构：
 
 ```
 my-ejs-theme/
-├── config.json
-├── templates/
-│   ├── partials/
-│   │   ├── header.ejs
-│   │   └── footer.ejs
-│   ├── index.ejs
-│   ├── post.ejs
-│   └── tag.ejs
-└── assets/
-    └── styles/
-        └── main.css
+├── config.json                 # "engine": "ejs"
+├── assets/styles/main.css
+└── templates/                  # 全部是 .ejs
+    ├── includes/
+    │   ├── head.ejs  header.ejs  footer.ejs  pagination.ejs  post-card.ejs
+    ├── index.ejs  blog.ejs  post.ejs  archives.ejs
+    ├── tags.ejs  tag.ejs  categories.ejs  category.ejs
+    ├── links.ejs  memos.ejs  404.ejs
+    └── pages/about.ejs         # 独立页面 → /about/，include 路径写 ../includes/
 ```
 
-### config.json
-
-```json
-{
-  "name": "My EJS Theme",
-  "version": "1.0.0",
-  "engine": "ejs",
-  "author": "Your Name",
-  "customConfig": [
-    {
-      "name": "showSidebar",
-      "label": "显示侧边栏",
-      "type": "toggle",
-      "value": true
-    },
-    {
-      "name": "footerText",
-      "label": "页脚文字",
-      "type": "input",
-      "value": "Powered by Gridea"
-    }
-  ]
-}
-```
-
-### partials/header.ejs
+一个页面的写法：
 
 ```ejs
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof pageTitle !== 'undefined' ? pageTitle + ' - ' : '' %><%= config.siteName %></title>
-  <meta name="description" content="<%= config.siteDescription %>">
-  <link rel="stylesheet" href="/assets/styles/main.css">
+    <%- include('./includes/head') %>
+    <title><%= tag.name %> | <%= themeConfig.siteName %></title>
 </head>
-<body>
-  <header class="site-header">
-    <div class="container">
-      <div class="header-inner">
-        <% if (config.logo) { %>
-          <a href="/" class="site-logo">
-            <img src="<%= config.logo %>" alt="<%= config.siteName %>">
-          </a>
-        <% } else { %>
-          <a href="/" class="site-title"><%= config.siteName %></a>
-        <% } %>
-        <% if (menus && menus.length > 0) { %>
-          <nav class="site-nav">
-            <ul>
-              <% menus.forEach(function(menu) { %>
-                <li><a href="<%= menu.link %>"><%= menu.name %></a></li>
-              <% }); %>
-            </ul>
-          </nav>
-        <% } %>
-      </div>
-    </div>
-  </header>
-  <main class="site-main">
-    <div class="container">
-```
-
-### partials/footer.ejs
-
-```ejs
-    </div>
-  </main>
-  <footer class="site-footer">
-    <div class="container">
-      <% if (typeof theme_config !== 'undefined' && theme_config.footerText) { %>
-        <p><%= theme_config.footerText %></p>
-      <% } %>
-      <p>&copy; <%= new Date().getFullYear() %> <%= config.siteName %></p>
-    </div>
-  </footer>
+<body class="tag">
+    <%- include('./includes/header') %>
+    <main class="site-main">
+        <h1>标签：<%= tag.name %></h1>
+        <% (posts || []).forEach(function (post) { %>
+            <%- include('./includes/post-card', { post: post }) %>
+        <% }) %>
+        <%- include('./includes/pagination') %>
+    </main>
+    <%- include('./includes/footer') %>
 </body>
 </html>
 ```
 
-### index.ejs（首页 / 文章列表页）
+`includes/footer.ejs`（年份从 `site.utils.now` 算，不要用 `now`）：
 
 ```ejs
-<%- include('./partials/header', {
-  config: config,
-  menus: menus,
-  theme_config: theme_config
-}) %>
-
-<section class="post-list">
-  <% if (posts.length > 0) { %>
-    <% posts.forEach(function(post) { %>
-      <% if (!post.hideInList) { %>
-        <article class="post-card <%= post.isTop ? 'is-top' : '' %>">
-          <% if (post.isTop) { %>
-            <span class="top-badge">置顶</span>
-          <% } %>
-          <% if (post.feature) { %>
-            <a href="<%= post.link %>" class="post-cover">
-              <img src="<%= post.feature %>" alt="<%= post.title %>" loading="lazy">
-            </a>
-          <% } %>
-          <div class="post-body">
-            <h2 class="post-title">
-              <a href="<%= post.link %>"><%= post.title %></a>
-            </h2>
-            <div class="post-meta">
-              <time><%= post.dateFormat %></time>
-              <% if (post.tags && post.tags.length > 0) { %>
-                <span class="post-tags">
-                  <% post.tags.forEach(function(tag) { %>
-                    <a href="<%= tag.link %>" class="tag">#<%= tag.name %></a>
-                  <% }); %>
-                </span>
-              <% } %>
-            </div>
-          </div>
-        </article>
-      <% } %>
-    <% }); %>
-  <% } else { %>
-    <div class="empty-state">
-      <h2>暂无文章</h2>
-      <p>博主还没有发布任何文章，请稍后再来。</p>
-    </div>
-  <% } %>
-</section>
-
-<% if ((pagination.prev) || (pagination.next)) { %>
-  <nav class="pagination">
-    <% if (pagination.prev) { %>
-      <a href="<%= pagination.prev %>" class="page-prev">&larr; 上一页</a>
-    <% } %>
-    <% if (pagination.next) { %>
-      <a href="<%= pagination.next %>" class="page-next">下一页 &rarr;</a>
-    <% } %>
-  </nav>
-<% } %>
-
-<%- include('./partials/footer', {
-  config: config,
-  theme_config: theme_config
-}) %>
+<footer class="site-footer">
+    <% if (themeConfig.footerInfo) { %><div class="footer-info"><%- themeConfig.footerInfo %></div><% } %>
+    <p>&copy; <%= new Date(site.utils.now * 1000).getFullYear() %> <%= themeConfig.siteName %></p>
+</footer>
 ```
 
-### post.ejs（文章详情页）
-
-```ejs
-<%- include('./partials/header', {
-  config: config,
-  menus: menus,
-  theme_config: theme_config,
-  pageTitle: post.title
-}) %>
-
-<% if (typeof post !== 'undefined' && post) { %>
-  <article class="post-detail">
-    <header class="post-header">
-      <h1><%= post.title %></h1>
-      <div class="post-meta">
-        <time><%= post.dateFormat %></time>
-      </div>
-      <% if (post.tags && post.tags.length > 0) { %>
-        <div class="post-tags">
-          <% post.tags.forEach(function(tag) { %>
-            <a href="<%= tag.link %>" class="tag">#<%= tag.name %></a>
-          <% }); %>
-        </div>
-      <% } %>
-    </header>
-
-    <% if (post.feature) { %>
-      <figure class="post-feature">
-        <img src="<%= post.feature %>" alt="<%= post.title %>">
-      </figure>
-    <% } %>
-
-    <div class="post-content markdown-body">
-      <%- post.content %>
-    </div>
-
-    <footer class="post-footer">
-      <nav class="post-nav">
-        <% if (pagination.prev) { %>
-          <a href="<%= pagination.prev %>" class="nav-prev">&larr; 上一篇</a>
-        <% } %>
-        <% if (pagination.next) { %>
-          <a href="<%= pagination.next %>" class="nav-next">下一篇 &rarr;</a>
-        <% } %>
-      </nav>
-    </footer>
-  </article>
-<% } %>
-
-<%- include('./partials/footer', {
-  config: config,
-  theme_config: theme_config
-}) %>
-```
-
-### tag.ejs（标签页）
-
-```ejs
-<%- include('./partials/header', {
-  config: config,
-  menus: menus,
-  theme_config: theme_config,
-  pageTitle: typeof current_tag !== 'undefined' ? '标签: ' + current_tag.name : '所有标签'
-}) %>
-
-<% if (typeof current_tag !== 'undefined' && current_tag) { %>
-  <section class="tag-page">
-    <h1 class="tag-heading">
-      标签: <span class="tag-name"><%= current_tag.name %></span>
-      <span class="tag-count">(<%= current_tag.count %> 篇)</span>
-    </h1>
-    <% if (posts.length > 0) { %>
-      <% posts.forEach(function(post) { %>
-        <article class="post-card">
-          <h2 class="post-title">
-            <a href="<%= post.link %>"><%= post.title %></a>
-          </h2>
-          <time><%= post.dateFormat %></time>
-        </article>
-      <% }); %>
-    <% } else { %>
-      <p>该标签下暂无文章。</p>
-    <% } %>
-  </section>
-<% } else { %>
-  <section class="all-tags">
-    <h1>所有标签</h1>
-    <% if (tags.length > 0) { %>
-      <div class="tag-cloud">
-        <% tags.forEach(function(tag) { %>
-          <a href="<%= tag.link %>" class="tag-item">
-            <%= tag.name %> <span>(<%= tag.count %>)</span>
-          </a>
-        <% }); %>
-      </div>
-    <% } else { %>
-      <p>暂无标签。</p>
-    <% } %>
-  </section>
-<% } %>
-
-<% if ((pagination.prev) || (pagination.next)) { %>
-  <nav class="pagination">
-    <% if (pagination.prev) { %>
-      <a href="<%= pagination.prev %>">&larr; 上一页</a>
-    <% } %>
-    <% if (pagination.next) { %>
-      <a href="<%= pagination.next %>">下一页 &rarr;</a>
-    <% } %>
-  </nav>
-<% } %>
-
-<%- include('./partials/footer', {
-  config: config,
-  theme_config: theme_config
-}) %>
-```
+文章页的上下篇在 `post.prevPost` / `post.nextPost`（可能为 `null`），推荐阅读在 `post.relatedPosts`，**不是** `pagination.prev` / `next`。
 
 ---
 

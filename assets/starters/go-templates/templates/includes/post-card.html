@@ -1,0 +1,18 @@
+<article class="post-card">
+    {{ if .Feature }}
+    <div class="post-card-image">
+        <a href="{{ .Link }}"><img src="{{ .Feature }}" alt="{{ .Title }}"></a>
+    </div>
+    {{ end }}
+    <div class="post-card-body">
+        {{ if .IsTop }}<span class="post-pin">置顶</span>{{ end }}
+        <h2 class="post-card-title"><a href="{{ .Link }}">{{ .Title }}</a></h2>
+        <time class="post-card-date" datetime="{{ formatDate .Date "YYYY-MM-DD" }}">{{ .DateFormat }}</time>
+        {{ if .Abstract }}<div class="post-card-excerpt">{{ .Abstract }}</div>{{ end }}
+        {{ if .Tags }}
+        <div class="post-card-tags">
+            {{ range .Tags }}<a href="{{ .Link }}" class="tag">{{ .Name }}</a>{{ end }}
+        </div>
+        {{ end }}
+    </div>
+</article>

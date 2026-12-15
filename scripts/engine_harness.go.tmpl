@@ -1,0 +1,189 @@
+// render_test.py --gridea-pro 模式使用的渲染程序。
+// 脚本会把本文件临时复制到 Gridea Pro 源码的 backend/cmd/ 下，用 `go run` 调用真实的模板渲染器
+// （backend/internal/render），渲染结束后删除。不要单独编译本文件。
+//
+// 用法：go run ./backend/cmd/<dir> <主题目录> <mock-data.json> <输出目录>
+// 每渲染一个页面，往 stdout 打一行 JSON：{"page": "...", "ok": true, "error": "", "output": "..."}
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gridea-pro/backend/internal/render"
+	tpl "gridea-pro/backend/internal/template"
+)
+
+// 与引擎页面名一一对应（backend/internal/engine/page_renderer.go）
+var pages = []string{"index", "blog", "post", "archives", "tags", "tag", "categories", "category", "links", "memos", "404"}
+var exts = []string{".html", ".ejs", ".gohtml", ".jinja2", ".j2"}
+
+type result struct {
+	Page   string `json:"page"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+	Output string `json:"output,omitempty"`
+}
+
+func hasTemplate(themeDir, name string) bool {
+	for _, ext := range exts {
+		if _, err := os.Stat(filepath.Join(themeDir, "templates", name+ext)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func load(path string) *tpl.TemplateData {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		fail("读取 mock 数据失败: " + err.Error())
+	}
+	var d tpl.TemplateData
+	if err := json.Unmarshal(raw, &d); err != nil {
+		fail("解析 mock 数据失败: " + err.Error())
+	}
+	return &d
+}
+
+func fail(msg string) {
+	fmt.Fprintln(os.Stderr, msg)
+	os.Exit(1)
+}
+
+func visible(posts []tpl.PostView) []tpl.PostView {
+	var out []tpl.PostView
+	for _, p := range posts {
+		if !p.HideInList {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func archives(posts []tpl.PostView) []tpl.ArchiveYearView {
+	groups := map[int][]tpl.PostView{}
+	for _, p := range posts {
+		groups[p.Date.Year()] = append(groups[p.Date.Year()], p)
+	}
+	var years []int
+	for y := range groups {
+		years = append(years, y)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(years)))
+	var out []tpl.ArchiveYearView
+	for _, y := range years {
+		out = append(out, tpl.ArchiveYearView{Year: y, Posts: groups[y]})
+	}
+	return out
+}
+
+// pageData 按页面组装数据，尽量贴近 page_renderer.go 的做法
+func pageData(base *tpl.TemplateData, page string) *tpl.TemplateData {
+	d := *base
+	site := d.ThemeConfig.SiteName
+	d.SiteTitle = site
+	switch page {
+	case "index", "blog":
+		d.Posts = visible(base.Posts)
+	case "post":
+		if len(base.Posts) > 0 {
+			d.Post = base.Posts[0]
+			d.SiteTitle = d.Post.Title + " | " + site
+		}
+	case "archives":
+		d.Posts = visible(base.Posts)
+		d.Archives = archives(d.Posts)
+	case "tag":
+		var ps []tpl.PostView
+		for _, p := range visible(base.Posts) {
+			for _, t := range p.Tags {
+				if t.Slug == base.Tag.Slug || t.Name == base.Tag.Name {
+					ps = append(ps, p)
+					break
+				}
+			}
+		}
+		d.Posts = ps
+		d.SiteTitle = base.Tag.Name + " | " + site
+	case "category":
+		var ps []tpl.PostView
+		for _, p := range visible(base.Posts) {
+			for _, c := range p.Categories {
+				if c.Slug == base.Category.Slug {
+					ps = append(ps, p)
+					break
+				}
+			}
+		}
+		d.Posts = ps
+		d.SiteTitle = base.Category.Name + " | " + site
+	}
+	return &d
+}
+
+func main() {
+	if len(os.Args) < 4 {
+		fail("用法: <主题目录> <mock-data.json> <输出目录>")
+	}
+	themeDir, _ := filepath.Abs(os.Args[1])
+	data := load(os.Args[2])
+	outDir, _ := filepath.Abs(os.Args[3])
+
+	// 渲染器按 <appDir>/themes/<主题名> 找主题，这里用临时目录加软链接模拟
+	appDir, err := os.MkdirTemp("", "gridea-theme-test")
+	if err != nil {
+		fail(err.Error())
+	}
+	defer os.RemoveAll(appDir)
+	name := filepath.Base(themeDir)
+	os.MkdirAll(filepath.Join(appDir, "themes"), 0o755)
+	if err := os.Symlink(themeDir, filepath.Join(appDir, "themes", name)); err != nil {
+		fail(err.Error())
+	}
+
+	factory := render.NewRendererFactory(appDir, name)
+	engine, _ := factory.GetEngineType()
+	renderer, err := factory.CreateRenderer()
+	if err != nil {
+		fail("创建渲染器失败: " + err.Error())
+	}
+	fmt.Fprintln(os.Stderr, "engine:", engine)
+
+	all := append([]string{}, pages...)
+	if entries, err := os.ReadDir(filepath.Join(themeDir, "templates", "pages")); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			slug := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+			all = append(all, "pages/"+slug)
+		}
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	for _, page := range all {
+		if !hasTemplate(themeDir, page) {
+			continue
+		}
+		res := result{Page: page}
+		html, err := renderer.Render(page, pageData(data, page))
+		if err != nil {
+			res.Error = err.Error()
+		} else {
+			out := filepath.Join(outDir, page+".html")
+			os.MkdirAll(filepath.Dir(out), 0o755)
+			if werr := os.WriteFile(out, []byte(html), 0o644); werr != nil {
+				res.Error = werr.Error()
+			} else {
+				res.OK = true
+				res.Output = out
+			}
+		}
+		enc.Encode(res)
+	}
+}

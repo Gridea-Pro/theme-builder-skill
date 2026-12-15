@@ -34,7 +34,46 @@ jobs:
 
       - name: Render test
         run: python scripts/render_test.py ./_ci_themes/ci-smoke --output-dir ./_ci_output
-        if: matrix.engine == 'jinja2'
+
+  engine-render:
+    name: Render with the real Gridea Pro engine
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [jinja2, go, ejs]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out Gridea Pro
+        uses: actions/checkout@v5
+        with:
+          repository: Gridea-Pro/gridea-pro
+          path: _gridea-pro
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: _gridea-pro/go.mod
+          cache-dependency-path: _gridea-pro/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Scaffold theme (${{ matrix.engine }})
+        run: python scripts/scaffold_theme.py ci-engine --engine ${{ matrix.engine }} --output-dir ./_ci_themes
+
+      - name: Render with sample data
+        run: python scripts/render_test.py ./_ci_themes/ci-engine --gridea-pro ./_gridea-pro --output-dir ./_ci_output/full
+
+      - name: Render with empty site data
+        run: python scripts/render_test.py ./_ci_themes/ci-engine --gridea-pro ./_gridea-pro --mock-data assets/mock-data-empty.json --output-dir ./_ci_output/empty
 
   check-lib-sync:
     name: Check lib/ is in sync with src/

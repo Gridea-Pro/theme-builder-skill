@@ -242,6 +242,26 @@ def _validate_jinja2(filepath, content, theme_dir):
                 "模板标签内包含换行符，可能导致 Pongo2 解析异常"
             ))
 
+    # --- 引擎里不存在或改了名的变量 ---
+    for line_no, tag_type, inner, full in _extract_jinja2_tags(content):
+        if tag_type == "comment":
+            continue
+        if re.search(r"(?<![\w.])config\.logo\b", inner):
+            issues.append(Issue(
+                WARN, rel, line_no,
+                "config.logo 在引擎里不存在；Logo 请在 customConfig 里自定义一项（如 siteLogo），头像用 config.avatar"
+            ))
+        if re.search(r"commentSetting\.platform\b", inner):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "评论平台字段是 commentSetting.commentPlatform，不是 commentSetting.platform"
+            ))
+        if re.search(r"(?<![\w.])siteTitle\b", inner):
+            issues.append(Issue(
+                WARN, rel, line_no,
+                "Jinja2 上下文里没有 siteTitle（只有 Go / EJS 有），页面标题请用 {% block title %} 自己拼"
+            ))
+
     # --- Block pairing checks (strip comments first to avoid false positives) ---
     stripped = _strip_jinja2_comments(content)
     lines = stripped.split("\n")
@@ -343,32 +363,61 @@ def _validate_go(filepath, content, theme_dir):
                 "Go 模板建议使用 eq 函数进行比较而非 =="
             ))
 
-    # --- WARN: template references existence ---
-    templates_dir = os.path.join(theme_dir, "templates")
-    tmpl_ref_pattern = re.compile(r'\{\{[-\s]*template\s+"([^"]+)"')
-    # Collect all defined templates
-    define_pattern = re.compile(r'\{\{[-\s]*define\s+"([^"]+)"')
-    all_defined = set()
-    for root, _dirs, files in os.walk(templates_dir):
-        for fname in files:
-            if not fname.endswith(".html"):
-                continue
-            fpath = os.path.join(root, fname)
-            try:
-                with open(fpath, "r", encoding="utf-8") as f:
-                    fc = f.read()
-                for dm in define_pattern.finditer(fc):
-                    all_defined.add(dm.group(1))
-            except Exception:
-                pass
+    # --- 变量名：引擎直接把 TemplateData 传给模板，没有 .Config / .Now / .Links ---
+    for line_no, inner, full in _extract_go_tags(content):
+        if re.search(r"(?<![\w])\.Config\b", inner):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "Go 模板里没有 .Config：站点字段用 .ThemeConfig.SiteName / .ThemeConfig.SiteDescription 等，"
+                "自定义配置和头像用 .Site.CustomConfig.xxx"
+            ))
+        if re.search(r"(?<![\w])\.(Now|Links)\b", inner):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "Go 模板里没有 .Now / .Links：时间戳用 .Site.Utils.Now（int64），友链用 .Site.CustomConfig.links"
+            ))
+        if re.search(r"\bformatDate\s+now\b", inner):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "now 返回 int64 时间戳，formatDate 只接受 time.Time，运行时会报错整页降级"
+            ))
+        if re.search(r"\.ThemeConfig\.[a-z]", inner):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                ".ThemeConfig 是 struct，字段名要大写开头（.ThemeConfig.SiteName）；自定义配置在 .Site.CustomConfig 里"
+            ))
 
-    for m in tmpl_ref_pattern.finditer(content):
+    # --- 组件：只从 templates/includes/ 加载，名字是去掉扩展名的文件名 ---
+    templates_dir = os.path.join(theme_dir, "templates")
+    includes_dir = os.path.join(templates_dir, "includes")
+    known = set()
+    if os.path.isdir(includes_dir):
+        for fname in os.listdir(includes_dir):
+            if fname.endswith((".html", ".gohtml")):
+                known.add(os.path.splitext(fname)[0])
+                try:
+                    with open(os.path.join(includes_dir, fname), "r", encoding="utf-8") as f:
+                        for dm in re.finditer(r'\{\{[-\s]*(?:define|block)\s+"([^"]+)"', f.read()):
+                            known.add(dm.group(1))
+                except Exception:
+                    pass
+    for dm in re.finditer(r'\{\{[-\s]*(?:define|block)\s+"([^"]+)"', content):
+        known.add(dm.group(1))
+
+    for m in re.finditer(r'\{\{[-\s]*template\s+"([^"]+)"', content):
         ref_name = m.group(1)
         line_no = content[:m.start()].count("\n") + 1
-        if ref_name not in all_defined:
+        if "/" in ref_name or ref_name.endswith((".html", ".gohtml")):
             issues.append(Issue(
-                WARN, rel, line_no,
-                f"引用的模板 \"{ref_name}\" 未在任何文件中定义 ({{{{ define \"{ref_name}\" }}}})"
+                ERROR, rel, line_no,
+                f"{{{{ template \"{ref_name}\" }}}} 找不到：组件必须放在 templates/includes/，"
+                f"按去掉扩展名的文件名调用，如 {{{{ template \"head\" . }}}}"
+            ))
+        elif ref_name not in known:
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                f"引用的模板 \"{ref_name}\" 不存在：应有 templates/includes/{ref_name}.html，"
+                f"或在 includes 里 {{{{ define \"{ref_name}\" }}}}"
             ))
 
     # --- WARN: missing nil checks on optional fields ---
@@ -440,22 +489,43 @@ def _validate_ejs(filepath, content, theme_dir):
                     "输出 .content 时建议使用 <%- %> (raw) 而非 <%= %> (escaped) 以渲染 HTML"
                 ))
 
-    # --- Include existence check ---
+    # --- 变量名：数据是 TemplateData 的 JSON，没有 config / theme_config / links / now ---
+    for line_no, tag_type, inner, full in _extract_ejs_tags(content):
+        if tag_type == "comment":
+            continue
+        code = re.sub(r"(['\"`])(?:\\.|(?!\1).)*\1", "''", inner)
+        if re.search(r"(?<![\w.$])(config|theme_config)\s*[.\[]", code):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "EJS 里没有 config / theme_config：站点字段用 themeConfig.siteName 等，自定义配置用 site.customConfig.xxx"
+            ))
+        if re.search(r"(?<![\w.$])links\s*(\.|\[|\))", code) and not re.search(r"\b(var|let|const)\s+links\b", content):
+            issues.append(Issue(
+                WARN, rel, line_no,
+                "EJS 里没有全局 links，友链在 site.customConfig.links（可先 var links = site.customConfig.links || []）"
+            ))
+        if re.search(r"(?<![\w.$])now\s*[.(]", code):
+            issues.append(Issue(
+                ERROR, rel, line_no,
+                "EJS 里没有 now，当前时间戳是 site.utils.now（秒）"
+            ))
+
+    # --- Include existence check（EJS 按当前文件所在目录解析相对路径，默认补 .ejs）---
     include_pattern = re.compile(r"include\s*\(\s*['\"]([^'\"]+)['\"]")
     templates_dir = os.path.join(theme_dir, "templates")
     for m in include_pattern.finditer(content):
         inc_file = m.group(1)
-        # EJS includes are resolved relative to templates dir, often without .html
-        candidates = [
-            os.path.join(templates_dir, inc_file),
-            os.path.join(templates_dir, inc_file + ".html"),
-            os.path.join(templates_dir, inc_file + ".ejs"),
-        ]
+        base = os.path.dirname(filepath) if inc_file.startswith(".") else templates_dir
+        target = os.path.normpath(os.path.join(base, inc_file))
+        candidates = [target if target.endswith(".ejs") else target + ".ejs"]
         line_no = content[:m.start()].count("\n") + 1
         if not any(os.path.isfile(c) for c in candidates):
+            hint = ""
+            if os.path.isfile(target + ".html") or os.path.isfile(target):
+                hint = "（找到了同名 .html，但 EJS 只认 .ejs）"
             issues.append(Issue(
                 ERROR, rel, line_no,
-                f"include 文件不存在: {inc_file}"
+                f"include 文件不存在: {inc_file}{hint}"
             ))
 
     return issues
@@ -465,7 +535,39 @@ def _validate_ejs(filepath, content, theme_dir):
 # Cross-engine validators
 # ---------------------------------------------------------------------------
 
-REQUIRED_TEMPLATES = ["index.html", "post.html"]
+# 引擎查找页面模板时认的扩展名（见 backend/internal/render/*_renderer.go）
+PAGE_EXTS = {
+    "jinja2": (".html", ".jinja2", ".j2"),
+    "go": (".html", ".gohtml"),
+    "ejs": (".ejs",),
+}
+REQUIRED_PAGES = ["index", "post"]
+# 引擎会调用、缺失时会降级或报警告的页面
+RECOMMENDED_PAGES = ["archives", "tags", "tag", "categories", "category", "links", "memos", "404"]
+# Jinja2 的 theme_config 里由引擎提供的内置字段；customConfig 同名项会被它们遮住
+BUILTIN_THEME_CONFIG_KEYS = {
+    "themeName", "siteName", "siteDescription", "footerInfo", "domain", "postPageSize",
+    "archivesPageSize", "postUrlFormat", "tagUrlFormat", "dateFormat", "language",
+    "feedEnabled", "feedFullText", "feedCount", "postPath", "tagPath", "tagsPath",
+    "categoryPath", "categoriesPath", "linkPath", "memosPath", "showFeatureImage",
+}
+# templates/pages/<slug> 不能占用的路径（见 backend/internal/engine/theme_pages.go）
+RESERVED_PAGE_SLUGS = {
+    "post", "tag", "tags", "category", "categories", "links", "memos", "archives", "page",
+    "api", "images", "media", "post-images", "styles", "static", "assets",
+}
+ENGINE_ALIASES = {
+    "go": "go", "gotemplate": "go", "gotemplates": "go",
+    "ejs": "ejs", "jinja2": "jinja2", "jinja": "jinja2", "j2": "jinja2",
+}
+
+
+def _find_page(templates_dir, name, engine):
+    for ext in PAGE_EXTS.get(engine, (".html", ".ejs")):
+        if os.path.isfile(os.path.join(templates_dir, name + ext)):
+            return name + ext
+    return None
+
 
 
 def _validate_cross_engine(theme_dir, engine):
@@ -485,12 +587,21 @@ def _validate_cross_engine(theme_dir, engine):
         issues.append(Issue(ERROR, "config.json", None, f"config.json 不是有效的 JSON: {e}"))
         return issues
 
-    if "engine" not in config:
-        issues.append(Issue(ERROR, "config.json", None, "config.json 缺少 'engine' 字段"))
-    elif config["engine"] not in ("jinja2", "go", "ejs"):
+    raw_engine = config.get("engine") or config.get("templateEngine")
+    if "engine" not in config and "templateEngine" in config:
+        issues.append(Issue(
+            WARN, "config.json", None,
+            "引擎字段的正式名字是 'engine'；'templateEngine' 只是兼容写法，建议改名"
+        ))
+    if not raw_engine:
+        issues.append(Issue(
+            WARN, "config.json", None,
+            "config.json 缺少 'engine' 字段；引擎会按模板扩展名猜（只有 .html 时还要看内容），新主题请显式声明"
+        ))
+    elif str(raw_engine).lower() not in ENGINE_ALIASES:
         issues.append(Issue(
             ERROR, "config.json", None,
-            f"config.json 中 engine 值无效: '{config['engine']}'，应为 jinja2/go/ejs"
+            f"config.json 中 engine 值无效: '{raw_engine}'，应为 jinja2/go/ejs"
         ))
 
     # --- customConfig type 白名单 ---
@@ -522,6 +633,19 @@ def _validate_cross_engine(theme_dir, engine):
                 ERROR, "config.json", None,
                 f"customConfig '{item.get('name', '?')}' 的 type 'array' 缺少 arrayItems，面板将渲染空卡片"
             ))
+        for sub in item.get("arrayItems") or []:
+            if sub.get("type") in ("textarea", "markdown", "array"):
+                issues.append(Issue(
+                    ERROR, "config.json", None,
+                    f"customConfig '{item.get('name', '?')}' 的 arrayItems 字段 '{sub.get('name', '?')}' "
+                    f"用了 {sub.get('type')}；数组子项只支持 input / select / toggle / switch / 图片类"
+                ))
+        if ENGINE_ALIASES.get(str(engine or "").lower()) == "jinja2" and item.get("name") in BUILTIN_THEME_CONFIG_KEYS:
+            issues.append(Issue(
+                WARN, "config.json", None,
+                f"customConfig '{item.get('name')}' 和站点内置字段同名：Jinja2 的 theme_config.{item.get('name')} "
+                f"会读到内置值，自定义值被遮住，请换个名字"
+            ))
         if item_type in ("select", "radio") and not item.get("options"):
             issues.append(Issue(
                 ERROR, "config.json", None,
@@ -540,11 +664,84 @@ def _validate_cross_engine(theme_dir, engine):
         issues.append(Issue(ERROR, "templates/", None, "templates/ 目录不存在"))
         return issues
 
-    for req in REQUIRED_TEMPLATES:
-        req_path = os.path.join(templates_dir, req)
-        if not os.path.isfile(req_path):
-            issues.append(Issue(ERROR, f"templates/{req}", None, f"必需的模板文件不存在: {req}"))
+    eng = ENGINE_ALIASES.get(str(engine or "").lower())
+    for req in REQUIRED_PAGES:
+        if not _find_page(templates_dir, req, eng):
+            exts = "/".join(PAGE_EXTS.get(eng, (".html",)))
+            issues.append(Issue(ERROR, f"templates/{req}", None, f"必需的模板文件不存在: {req}（扩展名 {exts}）"))
+    for rec in RECOMMENDED_PAGES:
+        if not _find_page(templates_dir, rec, eng):
+            fallback = {"categories": "（缺失时引擎退回 tags 模板并警告）", "category": "（缺失时引擎退回 tag 模板并警告）",
+                        "links": "（菜单指向友链页时引擎会警告）", "memos": "（菜单指向闪念页时引擎会警告）"}.get(rec, "")
+            issues.append(Issue(WARN, f"templates/{rec}", None, f"建议提供 {rec} 模板{fallback}"))
 
+    # EJS 只认 .ejs：页面写成 .html 会被直接忽略
+    if eng == "ejs":
+        for root, _dirs, files in os.walk(templates_dir):
+            for fname in files:
+                if fname.endswith(".html"):
+                    rel = os.path.relpath(os.path.join(root, fname), theme_dir)
+                    issues.append(Issue(ERROR, rel, None, "EJS 主题的模板必须用 .ejs 扩展名，引擎不会读 .html"))
+
+    # Go 组件只从 includes/ 加载
+    if eng == "go" and os.path.isdir(os.path.join(templates_dir, "partials")):
+        issues.append(Issue(
+            ERROR, "templates/partials/", None,
+            "Go 引擎只从 templates/includes/ 加载公共组件，partials/ 不会被加载，请改名为 includes/"
+        ))
+
+    # 旧页面名和独立页面
+    if os.path.isfile(os.path.join(templates_dir, "friends.html")) and not _find_page(templates_dir, "links", eng):
+        issues.append(Issue(WARN, "templates/friends.html", None, "友链页模板名是 links，引擎不会调用 friends"))
+    if _find_page(templates_dir, "about", eng):
+        issues.append(Issue(
+            WARN, "templates/about", None,
+            "根目录的 about 模板只在存在 fileName 为 about 的文章时生效，输出在文章路径下；"
+            "想要 /about/ 独立页面请改放 templates/pages/about"
+        ))
+    pages_dir = os.path.join(templates_dir, "pages")
+    if os.path.isdir(pages_dir):
+        theme_asset_dirs = set()
+        assets_dir = os.path.join(theme_dir, "assets")
+        if os.path.isdir(assets_dir):
+            theme_asset_dirs = {d for d in os.listdir(assets_dir) if os.path.isdir(os.path.join(assets_dir, d))}
+        for fname in sorted(os.listdir(pages_dir)):
+            slug, ext = os.path.splitext(fname)
+            if ext not in PAGE_EXTS.get(eng, (".html", ".ejs", ".gohtml", ".jinja2", ".j2")):
+                continue
+            rel = f"templates/pages/{fname}"
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+                issues.append(Issue(ERROR, rel, None, "独立页面文件名只能用小写字母、数字和短横线，且不能以短横线开头"))
+            elif slug in RESERVED_PAGE_SLUGS or slug in theme_asset_dirs:
+                issues.append(Issue(ERROR, rel, None, f"独立页面 /{slug}/ 和引擎保留路径或主题资源目录冲突，会被跳过"))
+
+    return issues
+
+
+SEO_PATTERNS = [
+    (re.compile(r'<meta\s+name=["\']description["\']', re.I), "meta description"),
+    (re.compile(r'<meta\s+property=["\']og:', re.I), "Open Graph"),
+    (re.compile(r'<meta\s+name=["\']twitter:', re.I), "Twitter Card"),
+    (re.compile(r'application/ld\+json', re.I), "JSON-LD"),
+    (re.compile(r'<link\s+rel=["\']canonical["\']', re.I), "canonical"),
+]
+
+
+def _validate_seo_duplicates(filepath, content, theme_dir):
+    """Gridea Pro 渲染后会统一注入这些标签，主题再写一份就会重复。"""
+    issues = []
+    rel = os.path.relpath(filepath, theme_dir)
+    for pattern, label in SEO_PATTERNS:
+        m = pattern.search(content)
+        if m:
+            line_no = content[:m.start()].count("\n") + 1
+            issues.append(Issue(
+                WARN, rel, line_no,
+                f"{label} 由 Gridea Pro 按「SEO 设置」自动注入，主题里再写会重复，建议删掉"
+                "（独立页面里的 meta description 例外：引擎会把它取出来当该页描述）"
+                if label == "meta description" else
+                f"{label} 由 Gridea Pro 按「SEO 设置」自动注入，主题里再写会重复，建议删掉"
+            ))
     return issues
 
 
@@ -567,7 +764,7 @@ def validate_theme(theme_dir):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
-            engine = config.get("engine")
+            engine = config.get("engine") or config.get("templateEngine")
         except Exception:
             engine = None
 
@@ -580,7 +777,7 @@ def validate_theme(theme_dir):
     if os.path.isdir(templates_dir):
         for root, _dirs, files in os.walk(templates_dir):
             for fname in sorted(files):
-                if fname.endswith((".html", ".ejs", ".tmpl")):
+                if fname.endswith((".html", ".ejs", ".gohtml", ".jinja2", ".j2")):
                     template_files.append(os.path.join(root, fname))
 
     engine_validators = {
@@ -589,7 +786,7 @@ def validate_theme(theme_dir):
         "ejs": _validate_ejs,
     }
 
-    validator = engine_validators.get(engine)
+    validator = engine_validators.get(ENGINE_ALIASES.get(str(engine or "").lower()))
 
     files_with_issues = set()
 
@@ -599,6 +796,7 @@ def validate_theme(theme_dir):
                 with open(fpath, "r", encoding="utf-8") as f:
                     content = f.read()
                 file_issues = validator(fpath, content, theme_dir)
+                file_issues += _validate_seo_duplicates(fpath, content, theme_dir)
                 all_issues.extend(file_issues)
                 if file_issues:
                     files_with_issues.add(fpath)

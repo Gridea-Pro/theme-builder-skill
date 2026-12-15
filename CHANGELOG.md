@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+### Fixed / Changed
+
+**2026-12-15 · 对齐 Gridea Pro 最新代码（Go / EJS 脚手架修复、新功能补齐）**
+
+逐项对照 Gridea Pro 的 `backend/internal/template/types.go`、`backend/internal/render/*`、`backend/internal/engine/*` 和 `CustomSetting.vue` 核对，并用真实渲染器验证。
+
+- **Go 脚手架整站渲染失败**：旧模板用 `{{ template "base" . }}` 和 `partials/`，而 Go 渲染器只从 `templates/includes/` 加载组件、按文件名命名，所有页面都报 `no such template "base"`。现在每页写完整骨架，组件放 `includes/`，变量改用 `.ThemeConfig.SiteName`、`.Site.CustomConfig.x`。
+- **EJS 脚手架整站渲染失败**：EJS 渲染器只读 `.ejs` 文件，旧脚手架生成的是 `.html`。现在全部改为 `.ejs`，变量改为 JSON 键名（`themeConfig`、`site.customConfig`、`site.utils.now`），数组循环加 `|| []` 兜底（Go 的空切片会变成 `null`，空站点的归档页原来会报错）。
+- **补齐页面**：脚手架新增 `categories`、`category`、`pages/about`，三种引擎都生成引擎会调用的全部 11 个页面。删掉了不会被调用的 `friends.html` 和根目录 `about.html`。
+- **config.json**：脚手架去掉了和内置字段同名、在 Jinja2 下永远读不到的 `showFeatureImage`，以及不起作用的 `postsPerPage`。
+- **mock 数据改成 TemplateData 结构**：`themeConfig` / `site.customConfig` / `site.utils` / `categories` / `themePages` / `relatedPosts`，菜单带 `openType`，阅读时长改为「N 分钟阅读」（600 字/分钟），评论平台字段改为 `commentPlatform`。
+- **render_test.py**：新增 `--gridea-pro <源码目录>`，把 `scripts/engine_harness.go.tmpl` 临时放进 Gridea Pro 源码，调用真实渲染器渲染三种引擎的全部页面；Jinja2 模拟上下文按 `jinja2_renderer.go` 重写；支持 `.gohtml` / `.jinja2` / `.j2` 和 `pages/`；`engine` 字段接受别名和 `templateEngine`。
+- **validate_syntax.py**：新增 Go 的 `.Config` / `.Now` / `.Links` / `.ThemeConfig.小写字段` / `formatDate now` / 未知组件名检查，EJS 的 `config.` / `theme_config.` / 全局 `links` / `now` / `.html` 模板检查，Jinja2 的 `config.logo` / `commentSetting.platform` / `siteTitle` 检查；新增 `engine` 字段、arrayItems 子项类型、内置字段同名、`pages/` slug 与保留名、推荐页面、重复 SEO 标签等检查。
+- **文档**：
+  - `SKILL.md` 关键规则重写，新增引擎声明、SEO 交给引擎、Go 真实可用的函数、EJS 的 `.ejs` / JSON 变量 / null 数组、页面模板名、`pages/` 独立页面、`theme_setting.json` 等规则。
+  - `template-variables.md` 新增三引擎变量路径对照、内置站点字段表、全局 `categories`（带 `cover` / `description`）、`post.relatedPosts`、`theme_pages`、`current_category`、菜单 `openType` / `children`；修正阅读时长、自动摘要、`search.json` 的 `date` 字段、页面表。
+  - `go-templates-guide.md` / `ejs-guide.md` 改正全部 `.Config` / `config.` 写法和不存在的函数（`date`、`readingTime`、`excerpt` 等），完整示例改为指向已验证的 starter。
+  - `seo-and-meta.md` 改写为「引擎自动注入了什么、主题还要写什么」。
+  - `theme-architecture.md`、`theme-config-schema.md`、`jinja2-guide.md`、`quality-checklist.md` 同步更新（`engine` 字段、输出路径、`arrayItems` 支持的类型等）。
+- **CI**：Go / EJS 也跑渲染测试；新增 `engine-render` job，拉取 Gridea Pro 源码用真实引擎渲染三种脚手架（含空站点数据）。
+- **`assets/starters/`** 用新脚手架重新生成。
+
 ### Added
 
 **2026-08-20 · DSH (DeepSeek Harness) 插件支持**

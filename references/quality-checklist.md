@@ -10,16 +10,17 @@
 ### 结构完整性
 
 - [ ] `config.json` 格式正确，JSON 可被解析且包含 `engine` 字段
-- [ ] `templates/index.html` 存在且非空
-- [ ] `templates/post.html` 存在且非空
-- [ ] 所有 `include` / `extends` 引用的 partial 文件存在（如 `_header.html`、`_footer.html`）
+- [ ] `templates/index` 和 `templates/post` 页面模板存在且非空（Jinja2 / Go 用 `.html`，**EJS 必须用 `.ejs`**）
+- [ ] 所有 `include` / `extends` / `template` 引用的组件存在（Go 的组件必须在 `templates/includes/`）
+- [ ] 有 `categories` 和 `category` 模板（缺失时引擎会用 `tags` / `tag` 模板顶替，页面标题和文案会不对）
 - [ ] 静态资源文件路径正确，`styles/`、`scripts/`、`images/` 目录下文件可访问
-- [ ] 模板引擎类型与 `config.json` 中 `engine` 声明一致（jinja2 / golang / ejs）
+- [ ] 模板引擎类型与 `config.json` 中 `engine` 声明一致（`jinja2` / `go` / `ejs`）
 
 ### 渲染正确性
 
 - [ ] `validate_syntax.py` 零错误零警告
-- [ ] `render_test.py` 所有页面渲染成功（index / post / tag / archive）
+- [ ] `render_test.py` 所有页面渲染成功（index / blog / post / archives / tags / tag / categories / category / links / memos / 404 / pages/*）
+- [ ] Go / EJS 主题用 `render_test.py --gridea-pro <源码目录>` 走过真实渲染器，`--mock-data assets/mock-data-empty.json` 的空站点也通过
 - [ ] 输出 HTML 中无未替换的模板标签残留（如 `{{ }}`、`<%= %>`、`{% %}`）
 - [ ] 每个输出 HTML 包含完整的 `<!DOCTYPE html>`、`<html>`、`<head>`、`<body>` 结构
 - [ ] `<title>` 标签非空
@@ -63,8 +64,8 @@
 ### SEO
 
 - [ ] 每个页面有唯一的 `<title>`（文章页包含文章标题）
-- [ ] 每个页面有 `<meta name="description">` 且内容不为空
-- [ ] Open Graph 标签至少包含 `og:title`、`og:description`、`og:url`
+- [ ] 模板里**没有**自己写 `<meta name="description">`（`pages/` 独立页面除外）、Open Graph、Twitter Card、JSON-LD、canonical——这些由引擎注入，重复会冲突（`validate_syntax.py` 会警告）
+- [ ] head 里有 `<link rel="icon" href="/favicon.ico">`，RSS 开启时有 `<link rel="alternate" type="application/rss+xml" href="/feed.xml">`
 - [ ] 使用语义化 HTML 标签：`<header>`、`<main>`、`<article>`、`<footer>`、`<nav>`
 - [ ] 文章页使用 `<article>` 标签包裹内容
 - [ ] 标题层级正确——页面仅有一个 `<h1>`，层级不跳跃
@@ -122,6 +123,10 @@ python scripts/validate_syntax.py ./themes/my-theme
 
 # 渲染测试——用模拟数据渲染所有页面
 python scripts/render_test.py ./themes/my-theme --output-dir ./test-output
+
+# 真实引擎渲染（需要 Go 和 Gridea Pro 源码），再用空数据跑一遍
+python scripts/render_test.py ./themes/my-theme --gridea-pro ~/src/gridea-pro
+python scripts/render_test.py ./themes/my-theme --gridea-pro ~/src/gridea-pro --mock-data assets/mock-data-empty.json
 
 # 批量检查——同时执行语法检查和渲染测试
 python scripts/validate_syntax.py ./themes/my-theme && \

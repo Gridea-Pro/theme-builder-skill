@@ -1,0 +1,18 @@
+<article class="post-card">
+    <% if (post.feature && themeConfig.showFeatureImage) { %>
+    <div class="post-card-image">
+        <a href="<%= post.link %>"><img src="<%= post.feature %>" alt="<%= post.title %>"></a>
+    </div>
+    <% } %>
+    <div class="post-card-body">
+        <% if (post.isTop) { %><span class="post-pin">置顶</span><% } %>
+        <h2 class="post-card-title"><a href="<%= post.link %>"><%= post.title %></a></h2>
+        <time class="post-card-date" datetime="<%= post.date %>"><%= post.dateFormat %></time>
+        <% if (post.abstract) { %><div class="post-card-excerpt"><%- post.abstract %></div><% } %>
+        <% if (post.tags && post.tags.length) { %>
+        <div class="post-card-tags">
+            <% (post.tags || []).forEach(function (tag) { %><a href="<%= tag.link %>" class="tag"><%= tag.name %></a><% }) %>
+        </div>
+        <% } %>
+    </div>
+</article>

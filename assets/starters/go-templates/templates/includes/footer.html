@@ -1,0 +1,7 @@
+<footer class="site-footer">
+    <div class="footer-inner">
+        <p class="footer-copyright">&copy; {{ .ThemeConfig.SiteName }}</p>
+    {{/* now 返回 int64 时间戳，不能直接交给 formatDate（它只收 time.Time） */}}
+        {{ with .ThemeConfig.FooterInfo }}<p class="footer-info">{{ safeHTML . }}</p>{{ end }}
+    </div>
+</footer>

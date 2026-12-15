@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}友情链接 | {{ theme_config.siteName }}{% endblock %}
+{% block body_class %}links{% endblock %}
+
+{% block content %}
+<div class="links-page">
+    <h1 class="page-title">友情链接</h1>
+    <div class="links-list">
+        {% for link in links %}
+            <a class="link-item" href="{{ link.siteLink }}" target="_blank" rel="noopener">
+                {% if link.avatar %}<img src="{{ link.avatar }}" alt="{{ link.siteName }}">{% endif %}
+                <div>
+                    <div class="link-name">{{ link.siteName }}</div>
+                    {% if link.description %}<div class="link-desc">{{ link.description }}</div>{% endif %}
+                </div>
+            </a>
+        {% empty %}
+            <p>暂无友情链接。</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

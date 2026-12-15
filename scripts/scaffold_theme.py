@@ -20,38 +20,38 @@ from datetime import datetime
 
 SUPPORTED_ENGINES = ("jinja2", "go", "ejs")
 
-TEMPLATE_FILES = [
-    "base.html",
-    "index.html",
-    "post.html",
-    "archives.html",
-    "tag.html",
-    "tags.html",
-    "about.html",
-    "links.html",
-    "blog.html",
-    "memos.html",
-    "404.html",
+# 每种引擎生成的页面模板（文件名不含扩展名；EJS 写出时用 .ejs，其余用 .html）。
+# 页面名与 Gridea Pro 渲染器调用的模板名一一对应（见 backend/internal/engine/page_renderer.go）：
+#   index / blog / post / archives / tags / tag / categories / category / links / memos / 404
+#   pages/<slug>  → 主题独立页面，输出到 /<slug>/（见 backend/internal/engine/theme_pages.go）
+PAGE_FILES = [
+    "index", "blog", "post", "archives", "tags", "tag",
+    "categories", "category", "links", "memos", "404", "pages/about",
 ]
 
-PARTIAL_FILES = [
-    "head.html",
-    "header.html",
-    "footer.html",
-    "post-card.html",
-]
+# 组件目录：Jinja2 自由命名（这里用 partials/），Go 和 EJS 由引擎固定为 includes/
+COMPONENT_DIR = {"jinja2": "partials", "go": "includes", "ejs": "includes"}
+FILE_EXT = {"jinja2": ".html", "go": ".html", "ejs": ".ejs"}
+
+
+def _d(s):
+    return textwrap.dedent(s)
+
 
 # ---------------------------------------------------------------------------
 # Jinja2 (Pongo2) templates
 # ---------------------------------------------------------------------------
+# 要点：site / config / theme_config 都能读到站点名等内置字段和 customConfig 项；
+# 主题不要自己写 description / OG / JSON-LD，Gridea Pro 渲染后会统一注入。
 
 JINJA2_TEMPLATES = {}
 
-JINJA2_TEMPLATES["base.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["base"] = _d("""\
     <!DOCTYPE html>
-    <html lang="zh-CN">
+    <html lang="{{ theme_config.language|default:"zh-CN" }}">
     <head>
         {% include "partials/head.html" %}
+        <title>{% block title %}{{ theme_config.siteName }}{% endblock %}</title>
     </head>
     <body class="{% block body_class %}page{% endblock %}">
         {% include "partials/header.html" %}
@@ -67,7 +67,7 @@ JINJA2_TEMPLATES["base.html"] = textwrap.dedent("""\
     </html>
 """)
 
-JINJA2_TEMPLATES["index.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["index"] = _d("""\
     {% extends "base.html" %}
 
     {% block body_class %}home{% endblock %}
@@ -75,26 +75,36 @@ JINJA2_TEMPLATES["index.html"] = textwrap.dedent("""\
     {% block content %}
     <div class="post-list">
         {% for post in posts %}
-            {% if not post.hideInList %}
-                {% include "partials/post-card.html" %}
-            {% endif %}
+            {% include "partials/post-card.html" %}
         {% endfor %}
     </div>
-
-    <nav class="pagination">
-        {% if pagination.prev %}
-            <a class="pagination-prev" href="{{ pagination.prev }}">← 上一页</a>
-        {% endif %}
-        {% if pagination.next %}
-            <a class="pagination-next" href="{{ pagination.next }}">下一页 →</a>
-        {% endif %}
-    </nav>
+    {% include "partials/pagination.html" %}
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["post.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["blog"] = _d("""\
     {% extends "base.html" %}
 
+    {% block title %}博客 | {{ theme_config.siteName }}{% endblock %}
+    {% block body_class %}blog{% endblock %}
+
+    {% block content %}
+    <div class="blog-page">
+        <h1 class="page-title">博客</h1>
+        <div class="post-list">
+            {% for post in posts %}
+                {% include "partials/post-card.html" %}
+            {% endfor %}
+        </div>
+        {% include "partials/pagination.html" %}
+    </div>
+    {% endblock %}
+""")
+
+JINJA2_TEMPLATES["post"] = _d("""\
+    {% extends "base.html" %}
+
+    {% block title %}{{ post.title }} | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}post-detail{% endblock %}
 
     {% block content %}
@@ -102,6 +112,14 @@ JINJA2_TEMPLATES["post.html"] = textwrap.dedent("""\
         <header class="post-header">
             <h1 class="post-title">{{ post.title }}</h1>
             <time class="post-date" datetime="{{ post.date }}">{{ post.dateFormat }}</time>
+            <span class="post-reading">{{ post.stats.text }}</span>
+            {% if post.categories %}
+            <div class="post-categories">
+                {% for category in post.categories %}
+                    <a href="{{ category.link }}" class="category">{{ category.name }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
             {% if post.tags %}
             <div class="post-tags">
                 {% for tag in post.tags %}
@@ -121,49 +139,58 @@ JINJA2_TEMPLATES["post.html"] = textwrap.dedent("""\
             {{ post.content|safe }}
         </div>
     </article>
+
+    {% if post.prevPost or post.nextPost %}
+    <nav class="post-nav">
+        {% if post.prevPost %}<a class="post-nav-prev" href="{{ post.prevPost.link }}">← {{ post.prevPost.title }}</a>{% endif %}
+        {% if post.nextPost %}<a class="post-nav-next" href="{{ post.nextPost.link }}">{{ post.nextPost.title }} →</a>{% endif %}
+    </nav>
+    {% endif %}
+
+    {% if post.relatedPosts %}
+    <section class="related-posts">
+        <h2>推荐阅读</h2>
+        <ul>
+            {% for item in post.relatedPosts %}
+            <li><a href="{{ item.link }}">{{ item.title }}</a> <time>{{ item.dateFormat }}</time></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["archives.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["archives"] = _d("""\
     {% extends "base.html" %}
 
+    {% block title %}归档 | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}archives{% endblock %}
 
     {% block content %}
     <div class="archives-page">
         <h1 class="page-title">归档</h1>
-        <ul class="archive-list">
-            {% for post in posts %}
-            <li class="archive-item">
-                <time datetime="{{ post.date }}">{{ post.dateFormat }}</time>
-                <a href="{{ post.link }}">{{ post.title }}</a>
-            </li>
-            {% endfor %}
-        </ul>
+        {% for group in archives %}
+        <section class="archive-year">
+            <h2>{{ group.Year }}</h2>
+            <ul class="archive-list">
+                {% for post in group.Posts %}
+                <li class="archive-item">
+                    <time datetime="{{ post.date }}">{{ post.dateFormat }}</time>
+                    <a href="{{ post.link }}">{{ post.title }}</a>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endfor %}
+        {% include "partials/pagination.html" %}
     </div>
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["tag.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["tags"] = _d("""\
     {% extends "base.html" %}
 
-    {% block body_class %}tag{% endblock %}
-
-    {% block content %}
-    <div class="tag-page">
-        <h1 class="page-title">标签: {{ current_tag.name }}</h1>
-        <div class="post-list">
-            {% for post in posts %}
-                {% include "partials/post-card.html" %}
-            {% endfor %}
-        </div>
-    </div>
-    {% endblock %}
-""")
-
-JINJA2_TEMPLATES["tags.html"] = textwrap.dedent("""\
-    {% extends "base.html" %}
-
+    {% block title %}标签 | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}tags{% endblock %}
 
     {% block content %}
@@ -180,80 +207,98 @@ JINJA2_TEMPLATES["tags.html"] = textwrap.dedent("""\
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["about.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["tag"] = _d("""\
     {% extends "base.html" %}
 
-    {% block body_class %}about{% endblock %}
+    {% block title %}{{ current_tag.name }} | {{ theme_config.siteName }}{% endblock %}
+    {% block body_class %}tag{% endblock %}
 
     {% block content %}
-    <div class="about-page">
-        <h1 class="page-title">关于</h1>
-        <div class="about-content">
-            <img class="about-avatar" src="{{ config.avatar }}" alt="{{ config.siteName }}">
-            <p>{{ config.siteDescription }}</p>
+    <div class="tag-page">
+        <h1 class="page-title">标签：{{ current_tag.name }}</h1>
+        <div class="post-list">
+            {% for post in posts %}
+                {% include "partials/post-card.html" %}
+            {% endfor %}
+        </div>
+        {% include "partials/pagination.html" %}
+    </div>
+    {% endblock %}
+""")
+
+JINJA2_TEMPLATES["categories"] = _d("""\
+    {% extends "base.html" %}
+
+    {% block title %}分类 | {{ theme_config.siteName }}{% endblock %}
+    {% block body_class %}categories{% endblock %}
+
+    {% block content %}
+    <div class="categories-page">
+        <h1 class="page-title">分类</h1>
+        <div class="category-list">
+            {% for category in categories %}
+            <a class="category-item" href="{{ category.link }}">
+                {% if category.cover %}<img src="{{ category.cover }}" alt="{{ category.name }}">{% endif %}
+                <span class="category-name">{{ category.name }}</span>
+                <span class="category-count">{{ category.count }} 篇</span>
+                {% if category.description %}<p class="category-desc">{{ category.description }}</p>{% endif %}
+            </a>
+            {% endfor %}
         </div>
     </div>
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["links.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["category"] = _d("""\
     {% extends "base.html" %}
 
+    {% block title %}{{ current_category.name }} | {{ theme_config.siteName }}{% endblock %}
+    {% block body_class %}category{% endblock %}
+
+    {% block content %}
+    <div class="category-page">
+        <h1 class="page-title">分类：{{ current_category.name }}</h1>
+        {% if current_category.description %}<p class="category-desc">{{ current_category.description }}</p>{% endif %}
+        <div class="post-list">
+            {% for post in posts %}
+                {% include "partials/post-card.html" %}
+            {% endfor %}
+        </div>
+        {% include "partials/pagination.html" %}
+    </div>
+    {% endblock %}
+""")
+
+JINJA2_TEMPLATES["links"] = _d("""\
+    {% extends "base.html" %}
+
+    {% block title %}友情链接 | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}links{% endblock %}
 
     {% block content %}
     <div class="links-page">
         <h1 class="page-title">友情链接</h1>
         <div class="links-list">
-            {% if links|length > 0 %}
-                {% for link in links %}
-                    <a class="link-item" href="{{ link.url }}" target="_blank" rel="noopener">
-                        {% if link.avatar %}<img src="{{ link.avatar }}" alt="{{ link.name }}" />{% endif %}
-                        <div>
-                            <div class="link-name">{{ link.name }}</div>
-                            {% if link.description %}<div class="link-desc">{{ link.description }}</div>{% endif %}
-                        </div>
-                    </a>
-                {% endfor %}
-            {% else %}
+            {% for link in links %}
+                <a class="link-item" href="{{ link.siteLink }}" target="_blank" rel="noopener">
+                    {% if link.avatar %}<img src="{{ link.avatar }}" alt="{{ link.siteName }}">{% endif %}
+                    <div>
+                        <div class="link-name">{{ link.siteName }}</div>
+                        {% if link.description %}<div class="link-desc">{{ link.description }}</div>{% endif %}
+                    </div>
+                </a>
+            {% empty %}
                 <p>暂无友情链接。</p>
-            {% endif %}
-        </div>
-    </div>
-    {% endblock %}
-""")
-
-JINJA2_TEMPLATES["blog.html"] = textwrap.dedent("""\
-    {% extends "base.html" %}
-
-    {% block body_class %}blog{% endblock %}
-
-    {% block content %}
-    <div class="blog-page">
-        <h1 class="page-title">博客</h1>
-        <div class="post-list">
-            {% for post in posts %}
-                {% if not post.hideInList %}
-                    {% include "partials/post-card.html" %}
-                {% endif %}
             {% endfor %}
         </div>
-
-        <nav class="pagination">
-            {% if pagination.prev %}
-                <a class="pagination-prev" href="{{ pagination.prev }}">← 上一页</a>
-            {% endif %}
-            {% if pagination.next %}
-                <a class="pagination-next" href="{{ pagination.next }}">下一页 →</a>
-            {% endif %}
-        </nav>
     </div>
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["memos.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["memos"] = _d("""\
     {% extends "base.html" %}
 
+    {% block title %}闪念 | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}memos{% endblock %}
 
     {% block content %}
@@ -261,9 +306,9 @@ JINJA2_TEMPLATES["memos.html"] = textwrap.dedent("""\
         <h1 class="page-title">闪念</h1>
         <div class="memos-list">
             {% for memo in memos %}
-            <div class="memo-item">
+            <div class="memo-item" id="memo-{{ memo.id }}">
                 <div class="memo-content">{{ memo.content|safe }}</div>
-                <time class="memo-date" datetime="{{ memo.date }}">{{ memo.dateFormat }}</time>
+                <time class="memo-date" datetime="{{ memo.createdAtISO }}">{{ memo.createdAt }}</time>
             </div>
             {% endfor %}
         </div>
@@ -271,9 +316,10 @@ JINJA2_TEMPLATES["memos.html"] = textwrap.dedent("""\
     {% endblock %}
 """)
 
-JINJA2_TEMPLATES["404.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["404"] = _d("""\
     {% extends "base.html" %}
 
+    {% block title %}页面未找到 | {{ theme_config.siteName }}{% endblock %}
     {% block body_class %}error-page{% endblock %}
 
     {% block content %}
@@ -285,589 +331,576 @@ JINJA2_TEMPLATES["404.html"] = textwrap.dedent("""\
     {% endblock %}
 """)
 
-# Partials
+JINJA2_TEMPLATES["pages/about"] = _d("""\
+    {% extends "base.html" %}
 
-JINJA2_TEMPLATES["partials/head.html"] = textwrap.dedent("""\
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}{{ config.siteName|default:"Gridea Blog" }}{% endblock %}</title>
-    <meta name="description" content="{{ config.siteDescription|default:"" }}">
-    {% if config.favicon %}
-    <link rel="icon" href="{{ config.favicon }}">
-    {% endif %}
-    <link rel="stylesheet" href="/styles/main.css">
+    {% block title %}关于 | {{ theme_config.siteName }}{% endblock %}
+    {% block body_class %}about{% endblock %}
+
+    {% block content %}
+    <div class="about-page">
+        <h1 class="page-title">关于</h1>
+        <div class="about-content">
+            {% if config.avatar %}<img class="about-avatar" src="{{ config.avatar }}" alt="{{ theme_config.siteName }}">{% endif %}
+            <p>{{ theme_config.siteDescription }}</p>
+        </div>
+    </div>
+    {% endblock %}
 """)
 
-JINJA2_TEMPLATES["partials/header.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["partials/head"] = _d("""\
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/styles/main.css">
+    <style>:root { --color-primary: {{ theme_config.primaryColor|default:"#2563eb" }}; }</style>
+    {% if theme_config.customCSS %}<style>{{ theme_config.customCSS|safe }}</style>{% endif %}
+""")
+
+JINJA2_TEMPLATES["partials/header"] = _d("""\
     <header class="site-header">
         <div class="header-inner">
             <a class="site-logo" href="/">
-                {% if config.logo %}
-                    <img src="{{ config.logo }}" alt="{{ config.siteName }}">
-                {% else %}
-                    <span>{{ config.siteName|default:"Blog" }}</span>
-                {% endif %}
+                {% if config.avatar %}<img src="{{ config.avatar }}" alt="{{ theme_config.siteName }}">{% endif %}
+                <span>{{ theme_config.siteName }}</span>
             </a>
             <nav class="site-nav">
                 {% for menu in menus %}
-                    <a class="nav-link" href="{{ menu.link }}">{{ menu.name }}</a>
+                    <a class="nav-link" href="{{ menu.link }}"{% if menu.openType == "External" %} target="_blank" rel="noopener"{% endif %}>{{ menu.name }}</a>
                 {% endfor %}
             </nav>
         </div>
     </header>
 """)
 
-JINJA2_TEMPLATES["partials/footer.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["partials/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
-            <p class="footer-copyright">
-                &copy; {{ now|date:"2006" }} {{ config.siteName|default:"Blog" }}. All rights reserved.
-            </p>
-            {% if config.footerInfo %}
-            <p class="footer-info">{{ config.footerInfo|safe }}</p>
+            <p class="footer-copyright">&copy; {{ now|date:"2006" }} {{ theme_config.siteName }}</p>
+            {% if theme_config.footerInfo %}
+            <p class="footer-info">{{ theme_config.footerInfo|safe }}</p>
             {% endif %}
         </div>
     </footer>
 """)
 
-JINJA2_TEMPLATES["partials/post-card.html"] = textwrap.dedent("""\
+JINJA2_TEMPLATES["partials/pagination"] = _d("""\
+    {% if pagination.prev or pagination.next %}
+    <nav class="pagination">
+        {% if pagination.prev %}<a class="pagination-prev" href="{{ pagination.prev }}">← 上一页</a>{% endif %}
+        {% if pagination.next %}<a class="pagination-next" href="{{ pagination.next }}">下一页 →</a>{% endif %}
+    </nav>
+    {% endif %}
+""")
+
+JINJA2_TEMPLATES["partials/post-card"] = _d("""\
     <article class="post-card">
-        {% if post.feature %}
+        {% if post.feature and theme_config.showFeatureImage %}
         <div class="post-card-image">
-            <a href="{{ post.link }}">
-                <img src="{{ post.feature }}" alt="{{ post.title }}">
-            </a>
+            <a href="{{ post.link }}"><img src="{{ post.feature }}" alt="{{ post.title }}"></a>
         </div>
         {% endif %}
         <div class="post-card-body">
-            {% if post.isTop %}
-                <span class="post-pin">置顶</span>
-            {% endif %}
-            <h2 class="post-card-title">
-                <a href="{{ post.link }}">{{ post.title }}</a>
-            </h2>
+            {% if post.isTop %}<span class="post-pin">置顶</span>{% endif %}
+            <h2 class="post-card-title"><a href="{{ post.link }}">{{ post.title }}</a></h2>
             <time class="post-card-date" datetime="{{ post.date }}">{{ post.dateFormat }}</time>
+            {% if post.abstract %}<div class="post-card-excerpt">{{ post.abstract|safe }}</div>{% endif %}
             {% if post.tags %}
             <div class="post-card-tags">
-                {% for tag in post.tags %}
-                    <a href="{{ tag.link }}" class="tag">{{ tag.name }}</a>
-                {% endfor %}
+                {% for tag in post.tags %}<a href="{{ tag.link }}" class="tag">{{ tag.name }}</a>{% endfor %}
             </div>
             {% endif %}
         </div>
     </article>
 """)
+
 
 # ---------------------------------------------------------------------------
 # Go Templates
 # ---------------------------------------------------------------------------
+# 要点（见 backend/internal/render/go_renderer.go）：
+# - 模板拿到的是 TemplateData 本身：站点字段在 .ThemeConfig.*，自定义项在 .Site.CustomConfig.*，
+#   没有 .Config / .Now / .Links。
+# - 公共组件只从 templates/includes/ 加载，名字是去掉扩展名的文件名：{{ template "head" . }}。
+# - 没有模板继承，每个页面写完整的 HTML 骨架，再调用组件。
+
+GO_PAGE_SHELL = """\
+<!DOCTYPE html>
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<head>
+    {{ template "head" . }}
+    <title>%(title)s</title>
+</head>
+<body class="%(body_class)s">
+    {{ template "header" . }}
+
+    <main class="site-main">
+%(content)s
+    </main>
+
+    {{ template "footer" . }}
+</body>
+</html>
+"""
+
+
+def _go_page(title, body_class, content):
+    content = textwrap.indent(_d(content).rstrip("\n"), "        ")
+    return GO_PAGE_SHELL % {"title": title, "body_class": body_class, "content": content}
+
 
 GO_TEMPLATES = {}
 
-GO_TEMPLATES["base.html"] = textwrap.dedent("""\
-    {{ define "base" }}
-    <!DOCTYPE html>
-    <html lang="zh-CN">
-    <head>
-        {{ template "head" . }}
-    </head>
-    <body class="{{ block "body_class" . }}page{{ end }}">
-        {{ template "header" . }}
-
-        <main class="site-main">
-            {{ block "content" . }}{{ end }}
-        </main>
-
-        {{ template "footer" . }}
-
-        {{ block "scripts" . }}{{ end }}
-    </body>
-    </html>
-    {{ end }}
-""")
-
-GO_TEMPLATES["index.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}home{{ end }}
-
-    {{ define "content" }}
+GO_TEMPLATES["index"] = _go_page("{{ .ThemeConfig.SiteName }}", "home", """\
     <div class="post-list">
-        {{ range .Posts }}
-            {{ if not .HideInList }}
-                {{ template "post-card" . }}
-            {{ end }}
-        {{ end }}
+        {{ range .Posts }}{{ template "post-card" . }}{{ end }}
     </div>
-
-    <nav class="pagination">
-        {{ if .Pagination.Prev }}
-            <a class="pagination-prev" href="{{ .Pagination.Prev }}">\\u2190 上一页</a>
-        {{ end }}
-        {{ if .Pagination.Next }}
-            <a class="pagination-next" href="{{ .Pagination.Next }}">下一页 \\u2192</a>
-        {{ end }}
-    </nav>
-    {{ end }}
-
-    {{ template "base" . }}
+    {{ template "pagination" . }}
 """)
 
-GO_TEMPLATES["post.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}post-detail{{ end }}
+GO_TEMPLATES["blog"] = _go_page("博客 | {{ .ThemeConfig.SiteName }}", "blog", """\
+    <div class="blog-page">
+        <h1 class="page-title">博客</h1>
+        <div class="post-list">
+            {{ range .Posts }}{{ template "post-card" . }}{{ end }}
+        </div>
+        {{ template "pagination" . }}
+    </div>
+""")
 
-    {{ define "content" }}
+GO_TEMPLATES["post"] = _go_page("{{ .Post.Title }} | {{ .ThemeConfig.SiteName }}", "post-detail", """\
+    {{ with .Post }}
     <article class="post">
         <header class="post-header">
-            <h1 class="post-title">{{ .Post.Title }}</h1>
-            <time class="post-date" datetime="{{ .Post.Date }}">{{ .Post.DateFormat }}</time>
-            {{ if .Post.Tags }}
+            <h1 class="post-title">{{ .Title }}</h1>
+            <time class="post-date" datetime="{{ formatDate .Date "YYYY-MM-DD" }}">{{ .DateFormat }}</time>
+            <span class="post-reading">{{ .Stats.Text }}</span>
+            {{ if .Categories }}
+            <div class="post-categories">
+                {{ range .Categories }}<a href="{{ .Link }}" class="category">{{ .Name }}</a>{{ end }}
+            </div>
+            {{ end }}
+            {{ if .Tags }}
             <div class="post-tags">
-                {{ range .Post.Tags }}
-                    <a href="{{ .Link }}" class="tag">{{ .Name }}</a>
-                {{ end }}
+                {{ range .Tags }}<a href="{{ .Link }}" class="tag">{{ .Name }}</a>{{ end }}
             </div>
             {{ end }}
         </header>
 
-        {{ if .Post.Feature }}
-        <div class="post-feature">
-            <img src="{{ .Post.Feature }}" alt="{{ .Post.Title }}">
-        </div>
+        {{ if .Feature }}
+        <div class="post-feature"><img src="{{ .Feature }}" alt="{{ .Title }}"></div>
         {{ end }}
 
-        <div class="post-content">
-            {{ .Post.Content }}
-        </div>
+        <div class="post-content">{{ .Content }}</div>
     </article>
+
+    {{ if or .PrevPost .NextPost }}
+    <nav class="post-nav">
+        {{ with .PrevPost }}<a class="post-nav-prev" href="{{ .Link }}">← {{ .Title }}</a>{{ end }}
+        {{ with .NextPost }}<a class="post-nav-next" href="{{ .Link }}">{{ .Title }} →</a>{{ end }}
+    </nav>
     {{ end }}
 
-    {{ template "base" . }}
+    {{ if .RelatedPosts }}
+    <section class="related-posts">
+        <h2>推荐阅读</h2>
+        <ul>
+            {{ range .RelatedPosts }}<li><a href="{{ .Link }}">{{ .Title }}</a> <time>{{ .DateFormat }}</time></li>{{ end }}
+        </ul>
+    </section>
+    {{ end }}
+    {{ end }}
 """)
 
-GO_TEMPLATES["archives.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}archives{{ end }}
-
-    {{ define "content" }}
+GO_TEMPLATES["archives"] = _go_page("归档 | {{ .ThemeConfig.SiteName }}", "archives", """\
     <div class="archives-page">
         <h1 class="page-title">归档</h1>
-        <ul class="archive-list">
-            {{ range .Posts }}
-            <li class="archive-item">
-                <time datetime="{{ .Date }}">{{ .DateFormat }}</time>
-                <a href="{{ .Link }}">{{ .Title }}</a>
-            </li>
-            {{ end }}
-        </ul>
+        {{ range .Archives }}
+        <section class="archive-year">
+            <h2>{{ .Year }}</h2>
+            <ul class="archive-list">
+                {{ range .Posts }}
+                <li class="archive-item">
+                    <time datetime="{{ formatDate .Date "YYYY-MM-DD" }}">{{ .DateFormat }}</time>
+                    <a href="{{ .Link }}">{{ .Title }}</a>
+                </li>
+                {{ end }}
+            </ul>
+        </section>
+        {{ end }}
+        {{ template "pagination" . }}
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["tag.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}tag{{ end }}
-
-    {{ define "content" }}
-    <div class="tag-page">
-        <h1 class="page-title">标签: {{ .CurrentTag.Name }}</h1>
-        <div class="post-list">
-            {{ range .Posts }}
-                {{ template "post-card" . }}
-            {{ end }}
-        </div>
-    </div>
-    {{ end }}
-
-    {{ template "base" . }}
-""")
-
-GO_TEMPLATES["tags.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}tags{{ end }}
-
-    {{ define "content" }}
+GO_TEMPLATES["tags"] = _go_page("标签 | {{ .ThemeConfig.SiteName }}", "tags", """\
     <div class="tags-page">
         <h1 class="page-title">标签</h1>
         <div class="tag-cloud">
             {{ range .Tags }}
-                <a href="{{ .Link }}" class="tag-item" title="{{ .Count }} 篇文章">
-                    {{ .Name }} <span class="tag-count">({{ .Count }})</span>
-                </a>
+            <a href="{{ .Link }}" class="tag-item" title="{{ .Count }} 篇文章">{{ .Name }} <span class="tag-count">({{ .Count }})</span></a>
             {{ end }}
         </div>
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["about.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}about{{ end }}
+GO_TEMPLATES["tag"] = _go_page("{{ .Tag.Name }} | {{ .ThemeConfig.SiteName }}", "tag", """\
+    <div class="tag-page">
+        <h1 class="page-title">标签：{{ .Tag.Name }}</h1>
+        <div class="post-list">
+            {{ range .Posts }}{{ template "post-card" . }}{{ end }}
+        </div>
+        {{ template "pagination" . }}
+    </div>
+""")
 
-    {{ define "content" }}
-    <div class="about-page">
-        <h1 class="page-title">关于</h1>
-        <div class="about-content">
-            <img class="about-avatar" src="{{ .Config.Avatar }}" alt="{{ .Config.SiteName }}">
-            <p>{{ .Config.SiteDescription }}</p>
+GO_TEMPLATES["categories"] = _go_page("分类 | {{ .ThemeConfig.SiteName }}", "categories", """\
+    <div class="categories-page">
+        <h1 class="page-title">分类</h1>
+        <div class="category-list">
+            {{ range .Categories }}
+            <a class="category-item" href="{{ .Link }}">
+                {{ if .Cover }}<img src="{{ .Cover }}" alt="{{ .Name }}">{{ end }}
+                <span class="category-name">{{ .Name }}</span>
+                <span class="category-count">{{ .Count }} 篇</span>
+                {{ if .Description }}<p class="category-desc">{{ .Description }}</p>{{ end }}
+            </a>
+            {{ end }}
         </div>
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["links.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}links{{ end }}
+GO_TEMPLATES["category"] = _go_page("{{ .Category.Name }} | {{ .ThemeConfig.SiteName }}", "category", """\
+    <div class="category-page">
+        <h1 class="page-title">分类：{{ .Category.Name }}</h1>
+        {{ if .Category.Description }}<p class="category-desc">{{ .Category.Description }}</p>{{ end }}
+        <div class="post-list">
+            {{ range .Posts }}{{ template "post-card" . }}{{ end }}
+        </div>
+        {{ template "pagination" . }}
+    </div>
+""")
 
-    {{ define "content" }}
+GO_TEMPLATES["links"] = _go_page("友情链接 | {{ .ThemeConfig.SiteName }}", "links", """\
     <div class="links-page">
         <h1 class="page-title">友情链接</h1>
         <div class="links-list">
-            {{ if .Links }}
-                {{ range .Links }}
-                <a class="link-item" href="{{ .URL }}" target="_blank" rel="noopener">
-                    {{ if .Avatar }}<img src="{{ .Avatar }}" alt="{{ .Name }}" />{{ end }}
-                    <div>
-                        <div class="link-name">{{ .Name }}</div>
-                        {{ if .Description }}<div class="link-desc">{{ .Description }}</div>{{ end }}
-                    </div>
-                </a>
-                {{ end }}
+            {{ range .Site.CustomConfig.links }}
+            <a class="link-item" href="{{ .siteLink }}" target="_blank" rel="noopener">
+                {{ if .avatar }}<img src="{{ .avatar }}" alt="{{ .siteName }}">{{ end }}
+                <div>
+                    <div class="link-name">{{ .siteName }}</div>
+                    {{ if .description }}<div class="link-desc">{{ .description }}</div>{{ end }}
+                </div>
+            </a>
             {{ else }}
-                <p>暂无友情链接。</p>
+            <p>暂无友情链接。</p>
             {{ end }}
         </div>
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["blog.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}blog{{ end }}
-
-    {{ define "content" }}
-    <div class="blog-page">
-        <h1 class="page-title">博客</h1>
-        <div class="post-list">
-            {{ range .Posts }}
-                {{ if not .HideInList }}
-                    {{ template "post-card" . }}
-                {{ end }}
-            {{ end }}
-        </div>
-
-        <nav class="pagination">
-            {{ if .Pagination.Prev }}
-                <a class="pagination-prev" href="{{ .Pagination.Prev }}">\\u2190 上一页</a>
-            {{ end }}
-            {{ if .Pagination.Next }}
-                <a class="pagination-next" href="{{ .Pagination.Next }}">下一页 \\u2192</a>
-            {{ end }}
-        </nav>
-    </div>
-    {{ end }}
-
-    {{ template "base" . }}
-""")
-
-GO_TEMPLATES["memos.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}memos{{ end }}
-
-    {{ define "content" }}
+GO_TEMPLATES["memos"] = _go_page("闪念 | {{ .ThemeConfig.SiteName }}", "memos", """\
     <div class="memos-page">
         <h1 class="page-title">闪念</h1>
         <div class="memos-list">
             {{ range .Memos }}
-            <div class="memo-item">
+            <div class="memo-item" id="memo-{{ .ID }}">
                 <div class="memo-content">{{ .Content }}</div>
-                <time class="memo-date" datetime="{{ .Date }}">{{ .DateFormat }}</time>
+                <time class="memo-date" datetime="{{ .CreatedAtISO }}">{{ .CreatedAt }}</time>
             </div>
             {{ end }}
         </div>
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["404.html"] = textwrap.dedent("""\
-    {{ define "body_class" }}error-page{{ end }}
-
-    {{ define "content" }}
+GO_TEMPLATES["404"] = _go_page("页面未找到 | {{ .ThemeConfig.SiteName }}", "error-page", """\
     <div class="error-404">
         <h1>404</h1>
         <p>页面未找到</p>
         <a href="/">返回首页</a>
     </div>
-    {{ end }}
-
-    {{ template "base" . }}
 """)
 
-GO_TEMPLATES["partials/head.html"] = textwrap.dedent("""\
-    {{ define "head" }}
+GO_TEMPLATES["pages/about"] = _go_page("关于 | {{ .ThemeConfig.SiteName }}", "about", """\
+    <div class="about-page">
+        <h1 class="page-title">关于</h1>
+        <div class="about-content">
+            {{ with .Site.CustomConfig.avatar }}<img class="about-avatar" src="{{ . }}" alt="avatar">{{ end }}
+            <p>{{ .ThemeConfig.SiteDescription }}</p>
+        </div>
+    </div>
+""")
+
+GO_TEMPLATES["includes/head"] = _d("""\
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ block "title" . }}{{ .Config.SiteName }}{{ end }}</title>
-    <meta name="description" content="{{ .Config.SiteDescription }}">
-    {{ if .Config.Favicon }}
-    <link rel="icon" href="{{ .Config.Favicon }}">
-    {{ end }}
+    <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/styles/main.css">
-    {{ end }}
+    <style>:root { --color-primary: {{ with .Site.CustomConfig.primaryColor }}{{ safeCSS . }}{{ else }}#2563eb{{ end }}; }</style>
+    {{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}
 """)
 
-GO_TEMPLATES["partials/header.html"] = textwrap.dedent("""\
-    {{ define "header" }}
+GO_TEMPLATES["includes/header"] = _d("""\
     <header class="site-header">
         <div class="header-inner">
             <a class="site-logo" href="/">
-                {{ if .Config.Logo }}
-                    <img src="{{ .Config.Logo }}" alt="{{ .Config.SiteName }}">
-                {{ else }}
-                    <span>{{ .Config.SiteName }}</span>
-                {{ end }}
+                {{ with .Site.CustomConfig.avatar }}<img src="{{ . }}" alt="logo">{{ end }}
+                <span>{{ .ThemeConfig.SiteName }}</span>
             </a>
             <nav class="site-nav">
                 {{ range .Menus }}
-                    <a class="nav-link" href="{{ .Link }}">{{ .Name }}</a>
+                <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
                 {{ end }}
             </nav>
         </div>
     </header>
-    {{ end }}
 """)
 
-GO_TEMPLATES["partials/footer.html"] = textwrap.dedent("""\
-    {{ define "footer" }}
+GO_TEMPLATES["includes/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
-            <p class="footer-copyright">
-                &copy; {{ .Config.SiteName }}. All rights reserved.
-            </p>
-            {{ if .Config.FooterInfo }}
-            <p class="footer-info">{{ .Config.FooterInfo }}</p>
-            {{ end }}
+            <p class="footer-copyright">&copy; {{ .ThemeConfig.SiteName }}</p>
+        {{/* now 返回 int64 时间戳，不能直接交给 formatDate（它只收 time.Time） */}}
+            {{ with .ThemeConfig.FooterInfo }}<p class="footer-info">{{ safeHTML . }}</p>{{ end }}
         </div>
     </footer>
+""")
+
+GO_TEMPLATES["includes/pagination"] = _d("""\
+    {{ if or .Pagination.Prev .Pagination.Next }}
+    <nav class="pagination">
+        {{ with .Pagination.Prev }}<a class="pagination-prev" href="{{ . }}">← 上一页</a>{{ end }}
+        {{ with .Pagination.Next }}<a class="pagination-next" href="{{ . }}">下一页 →</a>{{ end }}
+    </nav>
     {{ end }}
 """)
 
-GO_TEMPLATES["partials/post-card.html"] = textwrap.dedent("""\
-    {{ define "post-card" }}
+# 在 {{ range .Posts }} 里调用，点（.）是单篇 PostView，拿不到站点级字段
+GO_TEMPLATES["includes/post-card"] = _d("""\
     <article class="post-card">
         {{ if .Feature }}
         <div class="post-card-image">
-            <a href="{{ .Link }}">
-                <img src="{{ .Feature }}" alt="{{ .Title }}">
-            </a>
+            <a href="{{ .Link }}"><img src="{{ .Feature }}" alt="{{ .Title }}"></a>
         </div>
         {{ end }}
         <div class="post-card-body">
-            {{ if .IsTop }}
-                <span class="post-pin">置顶</span>
-            {{ end }}
-            <h2 class="post-card-title">
-                <a href="{{ .Link }}">{{ .Title }}</a>
-            </h2>
-            <time class="post-card-date" datetime="{{ .Date }}">{{ .DateFormat }}</time>
+            {{ if .IsTop }}<span class="post-pin">置顶</span>{{ end }}
+            <h2 class="post-card-title"><a href="{{ .Link }}">{{ .Title }}</a></h2>
+            <time class="post-card-date" datetime="{{ formatDate .Date "YYYY-MM-DD" }}">{{ .DateFormat }}</time>
+            {{ if .Abstract }}<div class="post-card-excerpt">{{ .Abstract }}</div>{{ end }}
             {{ if .Tags }}
             <div class="post-card-tags">
-                {{ range .Tags }}
-                    <a href="{{ .Link }}" class="tag">{{ .Name }}</a>
-                {{ end }}
+                {{ range .Tags }}<a href="{{ .Link }}" class="tag">{{ .Name }}</a>{{ end }}
             </div>
             {{ end }}
         </div>
     </article>
-    {{ end }}
 """)
 
+
 # ---------------------------------------------------------------------------
-# EJS Templates
+# EJS templates
 # ---------------------------------------------------------------------------
+# 要点（见 backend/internal/render/ejs_renderer.go）：
+# - 文件必须是 .ejs，引擎不读 .html。
+# - 数据是 TemplateData 的 JSON：themeConfig / site.customConfig / posts / post / menus / pagination /
+#   commentSetting / siteTitle / tags / tag / categories / category / memos / archives / themePages。
+#   没有 config / theme_config / links / now。
+# - include 路径相对当前模板文件：include('./includes/head')。
 
 EJS_TEMPLATES = {}
 
-EJS_TEMPLATES["base.html"] = textwrap.dedent("""\
-    <!DOCTYPE html>
-    <html lang="zh-CN">
-    <head>
-        <%- include('partials/head') %>
-    </head>
-    <body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : 'page' %>">
-        <%- include('partials/header') %>
 
-        <main class="site-main">
-            <%- body %>
-        </main>
+def _ejs_page(title, body_class, content, prefix="./"):
+    content = textwrap.indent(_d(content).rstrip("\n"), "        ")
+    return (
+        "<!DOCTYPE html>\n"
+        "<html lang=\"<%= themeConfig.language || 'zh-CN' %>\">\n"
+        "<head>\n"
+        f"    <%- include('{prefix}includes/head') %>\n"
+        f"    <title>{title}</title>\n"
+        "</head>\n"
+        f"<body class=\"{body_class}\">\n"
+        f"    <%- include('{prefix}includes/header') %>\n\n"
+        "    <main class=\"site-main\">\n"
+        f"{content}\n"
+        "    </main>\n\n"
+        f"    <%- include('{prefix}includes/footer') %>\n"
+        "</body>\n"
+        "</html>\n"
+    )
 
-        <%- include('partials/footer') %>
-    </body>
-    </html>
-""")
 
-EJS_TEMPLATES["index.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'home'; %>
+EJS_TEMPLATES["index"] = _ejs_page("<%= themeConfig.siteName %>", "home", """\
     <div class="post-list">
-        <% posts.forEach(function(post) { %>
-            <% if (!post.hideInList) { %>
-                <%- include('partials/post-card', { post: post }) %>
-            <% } %>
-        <% }); %>
+        <% (posts || []).forEach(function (post) { %>
+            <%- include('./includes/post-card', { post: post }) %>
+        <% }) %>
     </div>
-
-    <nav class="pagination">
-        <% if (pagination.prev) { %>
-            <a class="pagination-prev" href="<%= pagination.prev %>">&larr; 上一页</a>
-        <% } %>
-        <% if (pagination.next) { %>
-            <a class="pagination-next" href="<%= pagination.next %>">下一页 &rarr;</a>
-        <% } %>
-    </nav>
+    <%- include('./includes/pagination') %>
 """)
 
-EJS_TEMPLATES["post.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'post-detail'; %>
+EJS_TEMPLATES["blog"] = _ejs_page("博客 | <%= themeConfig.siteName %>", "blog", """\
+    <div class="blog-page">
+        <h1 class="page-title">博客</h1>
+        <div class="post-list">
+            <% (posts || []).forEach(function (post) { %>
+                <%- include('./includes/post-card', { post: post }) %>
+            <% }) %>
+        </div>
+        <%- include('./includes/pagination') %>
+    </div>
+""")
+
+EJS_TEMPLATES["post"] = _ejs_page("<%= post.title %> | <%= themeConfig.siteName %>", "post-detail", """\
     <article class="post">
         <header class="post-header">
             <h1 class="post-title"><%= post.title %></h1>
             <time class="post-date" datetime="<%= post.date %>"><%= post.dateFormat %></time>
-            <% if (post.tags && post.tags.length > 0) { %>
+            <span class="post-reading"><%= post.stats.text %></span>
+            <% if (post.categories && post.categories.length) { %>
+            <div class="post-categories">
+                <% (post.categories || []).forEach(function (category) { %><a href="<%= category.link %>" class="category"><%= category.name %></a><% }) %>
+            </div>
+            <% } %>
+            <% if (post.tags && post.tags.length) { %>
             <div class="post-tags">
-                <% post.tags.forEach(function(tag) { %>
-                    <a href="<%= tag.link %>" class="tag"><%= tag.name %></a>
-                <% }); %>
+                <% (post.tags || []).forEach(function (tag) { %><a href="<%= tag.link %>" class="tag"><%= tag.name %></a><% }) %>
             </div>
             <% } %>
         </header>
 
         <% if (post.feature) { %>
-        <div class="post-feature">
-            <img src="<%= post.feature %>" alt="<%= post.title %>">
-        </div>
+        <div class="post-feature"><img src="<%= post.feature %>" alt="<%= post.title %>"></div>
         <% } %>
 
-        <div class="post-content">
-            <%- post.content %>
-        </div>
+        <div class="post-content"><%- post.content %></div>
     </article>
+
+    <% if (post.prevPost || post.nextPost) { %>
+    <nav class="post-nav">
+        <% if (post.prevPost) { %><a class="post-nav-prev" href="<%= post.prevPost.link %>">← <%= post.prevPost.title %></a><% } %>
+        <% if (post.nextPost) { %><a class="post-nav-next" href="<%= post.nextPost.link %>"><%= post.nextPost.title %> →</a><% } %>
+    </nav>
+    <% } %>
+
+    <% if (post.relatedPosts && post.relatedPosts.length) { %>
+    <section class="related-posts">
+        <h2>推荐阅读</h2>
+        <ul>
+            <% (post.relatedPosts || []).forEach(function (item) { %><li><a href="<%= item.link %>"><%= item.title %></a> <time><%= item.dateFormat %></time></li><% }) %>
+        </ul>
+    </section>
+    <% } %>
 """)
 
-EJS_TEMPLATES["archives.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'archives'; %>
+EJS_TEMPLATES["archives"] = _ejs_page("归档 | <%= themeConfig.siteName %>", "archives", """\
     <div class="archives-page">
         <h1 class="page-title">归档</h1>
-        <ul class="archive-list">
-            <% posts.forEach(function(post) { %>
-            <li class="archive-item">
-                <time datetime="<%= post.date %>"><%= post.dateFormat %></time>
-                <a href="<%= post.link %>"><%= post.title %></a>
-            </li>
-            <% }); %>
-        </ul>
+        <% (archives || []).forEach(function (group) { %>
+        <section class="archive-year">
+            <h2><%= group.Year %></h2>
+            <ul class="archive-list">
+                <% (group.Posts || []).forEach(function (post) { %>
+                <li class="archive-item">
+                    <time datetime="<%= post.date %>"><%= post.dateFormat %></time>
+                    <a href="<%= post.link %>"><%= post.title %></a>
+                </li>
+                <% }) %>
+            </ul>
+        </section>
+        <% }) %>
+        <%- include('./includes/pagination') %>
     </div>
 """)
 
-EJS_TEMPLATES["tag.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'tag'; %>
-    <div class="tag-page">
-        <h1 class="page-title">标签: <%= current_tag.name %></h1>
-        <div class="post-list">
-            <% posts.forEach(function(post) { %>
-                <%- include('partials/post-card', { post: post }) %>
-            <% }); %>
-        </div>
-    </div>
-""")
-
-EJS_TEMPLATES["tags.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'tags'; %>
+EJS_TEMPLATES["tags"] = _ejs_page("标签 | <%= themeConfig.siteName %>", "tags", """\
     <div class="tags-page">
         <h1 class="page-title">标签</h1>
         <div class="tag-cloud">
-            <% tags.forEach(function(tag) { %>
-                <a href="<%= tag.link %>" class="tag-item" title="<%= tag.count %> 篇文章">
-                    <%= tag.name %> <span class="tag-count">(<%= tag.count %>)</span>
-                </a>
-            <% }); %>
+            <% (tags || []).forEach(function (tag) { %>
+            <a href="<%= tag.link %>" class="tag-item" title="<%= tag.count %> 篇文章"><%= tag.name %> <span class="tag-count">(<%= tag.count %>)</span></a>
+            <% }) %>
         </div>
     </div>
 """)
 
-EJS_TEMPLATES["about.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'about'; %>
-    <div class="about-page">
-        <h1 class="page-title">关于</h1>
-        <div class="about-content">
-            <img class="about-avatar" src="<%= config.avatar %>" alt="<%= config.siteName %>">
-            <p><%= config.siteDescription %></p>
+EJS_TEMPLATES["tag"] = _ejs_page("<%= tag.name %> | <%= themeConfig.siteName %>", "tag", """\
+    <div class="tag-page">
+        <h1 class="page-title">标签：<%= tag.name %></h1>
+        <div class="post-list">
+            <% (posts || []).forEach(function (post) { %>
+                <%- include('./includes/post-card', { post: post }) %>
+            <% }) %>
+        </div>
+        <%- include('./includes/pagination') %>
+    </div>
+""")
+
+EJS_TEMPLATES["categories"] = _ejs_page("分类 | <%= themeConfig.siteName %>", "categories", """\
+    <div class="categories-page">
+        <h1 class="page-title">分类</h1>
+        <div class="category-list">
+            <% (categories || []).forEach(function (category) { %>
+            <a class="category-item" href="<%= category.link %>">
+                <% if (category.cover) { %><img src="<%= category.cover %>" alt="<%= category.name %>"><% } %>
+                <span class="category-name"><%= category.name %></span>
+                <span class="category-count"><%= category.count %> 篇</span>
+                <% if (category.description) { %><p class="category-desc"><%= category.description %></p><% } %>
+            </a>
+            <% }) %>
         </div>
     </div>
 """)
 
-EJS_TEMPLATES["links.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'links'; %>
+EJS_TEMPLATES["category"] = _ejs_page("<%= category.name %> | <%= themeConfig.siteName %>", "category", """\
+    <div class="category-page">
+        <h1 class="page-title">分类：<%= category.name %></h1>
+        <% if (category.description) { %><p class="category-desc"><%= category.description %></p><% } %>
+        <div class="post-list">
+            <% (posts || []).forEach(function (post) { %>
+                <%- include('./includes/post-card', { post: post }) %>
+            <% }) %>
+        </div>
+        <%- include('./includes/pagination') %>
+    </div>
+""")
+
+EJS_TEMPLATES["links"] = _ejs_page("友情链接 | <%= themeConfig.siteName %>", "links", """\
+    <% var links = site.customConfig.links || []; %>
     <div class="links-page">
         <h1 class="page-title">友情链接</h1>
         <div class="links-list">
-            <% if (locals.links && links.length > 0) { %>
-                <% links.forEach(function(link) { %>
-                    <a class="link-item" href="<%= link.url %>" target="_blank" rel="noopener">
-                        <% if (link.avatar) { %><img src="<%= link.avatar %>" alt="<%= link.name %>" /><% } %>
-                        <div>
-                            <div class="link-name"><%= link.name %></div>
-                            <% if (link.description) { %><div class="link-desc"><%= link.description %></div><% } %>
-                        </div>
-                    </a>
-                <% }); %>
-            <% } else { %>
-                <p>暂无友情链接。</p>
+            <% if (links.length) { links.forEach(function (link) { %>
+            <a class="link-item" href="<%= link.siteLink %>" target="_blank" rel="noopener">
+                <% if (link.avatar) { %><img src="<%= link.avatar %>" alt="<%= link.siteName %>"><% } %>
+                <div>
+                    <div class="link-name"><%= link.siteName %></div>
+                    <% if (link.description) { %><div class="link-desc"><%= link.description %></div><% } %>
+                </div>
+            </a>
+            <% }) } else { %>
+            <p>暂无友情链接。</p>
             <% } %>
         </div>
     </div>
 """)
 
-EJS_TEMPLATES["blog.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'blog'; %>
-    <div class="blog-page">
-        <h1 class="page-title">博客</h1>
-        <div class="post-list">
-            <% posts.forEach(function(post) { %>
-                <% if (!post.hideInList) { %>
-                    <%- include('partials/post-card', { post: post }) %>
-                <% } %>
-            <% }); %>
-        </div>
-
-        <nav class="pagination">
-            <% if (pagination.prev) { %>
-                <a class="pagination-prev" href="<%= pagination.prev %>">&larr; 上一页</a>
-            <% } %>
-            <% if (pagination.next) { %>
-                <a class="pagination-next" href="<%= pagination.next %>">下一页 &rarr;</a>
-            <% } %>
-        </nav>
-    </div>
-""")
-
-EJS_TEMPLATES["memos.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'memos'; %>
+EJS_TEMPLATES["memos"] = _ejs_page("闪念 | <%= themeConfig.siteName %>", "memos", """\
     <div class="memos-page">
         <h1 class="page-title">闪念</h1>
         <div class="memos-list">
-            <% memos.forEach(function(memo) { %>
-            <div class="memo-item">
+            <% (memos || []).forEach(function (memo) { %>
+            <div class="memo-item" id="memo-<%= memo.id %>">
                 <div class="memo-content"><%- memo.content %></div>
-                <time class="memo-date" datetime="<%= memo.date %>"><%= memo.dateFormat %></time>
+                <time class="memo-date" datetime="<%= memo.createdAtISO %>"><%= memo.createdAt %></time>
             </div>
-            <% }); %>
+            <% }) %>
         </div>
     </div>
 """)
 
-EJS_TEMPLATES["404.html"] = textwrap.dedent("""\
-    <% var bodyClass = 'error-page'; %>
+EJS_TEMPLATES["404"] = _ejs_page("页面未找到 | <%= themeConfig.siteName %>", "error-page", """\
     <div class="error-404">
         <h1>404</h1>
         <p>页面未找到</p>
@@ -875,76 +908,80 @@ EJS_TEMPLATES["404.html"] = textwrap.dedent("""\
     </div>
 """)
 
-EJS_TEMPLATES["partials/head.html"] = textwrap.dedent("""\
+EJS_TEMPLATES["pages/about"] = _ejs_page("关于 | <%= themeConfig.siteName %>", "about", """\
+    <div class="about-page">
+        <h1 class="page-title">关于</h1>
+        <div class="about-content">
+            <% if (site.customConfig.avatar) { %><img class="about-avatar" src="<%= site.customConfig.avatar %>" alt="avatar"><% } %>
+            <p><%= themeConfig.siteDescription %></p>
+        </div>
+    </div>
+""", prefix="../")
+
+EJS_TEMPLATES["includes/head"] = _d("""\
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><%= config.siteName || 'Gridea Blog' %></title>
-    <meta name="description" content="<%= config.siteDescription || '' %>">
-    <% if (config.favicon) { %>
-    <link rel="icon" href="<%= config.favicon %>">
-    <% } %>
+    <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/styles/main.css">
+    <style>:root { --color-primary: <%= site.customConfig.primaryColor || '#2563eb' %>; }</style>
+    <% if (site.customConfig.customCSS) { %><style><%- site.customConfig.customCSS %></style><% } %>
 """)
 
-EJS_TEMPLATES["partials/header.html"] = textwrap.dedent("""\
+EJS_TEMPLATES["includes/header"] = _d("""\
     <header class="site-header">
         <div class="header-inner">
             <a class="site-logo" href="/">
-                <% if (config.logo) { %>
-                    <img src="<%= config.logo %>" alt="<%= config.siteName %>">
-                <% } else { %>
-                    <span><%= config.siteName || 'Blog' %></span>
-                <% } %>
+                <% if (site.customConfig.avatar) { %><img src="<%= site.customConfig.avatar %>" alt="logo"><% } %>
+                <span><%= themeConfig.siteName %></span>
             </a>
             <nav class="site-nav">
-                <% menus.forEach(function(menu) { %>
-                    <a class="nav-link" href="<%= menu.link %>"><%= menu.name %></a>
-                <% }); %>
+                <% (menus || []).forEach(function (menu) { %>
+                <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+                <% }) %>
             </nav>
         </div>
     </header>
 """)
 
-EJS_TEMPLATES["partials/footer.html"] = textwrap.dedent("""\
+EJS_TEMPLATES["includes/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
-            <p class="footer-copyright">
-                &copy; <%= new Date().getFullYear() %> <%= config.siteName || 'Blog' %>. All rights reserved.
-            </p>
-            <% if (config.footerInfo) { %>
-            <p class="footer-info"><%- config.footerInfo %></p>
-            <% } %>
+            <p class="footer-copyright">&copy; <%= new Date(site.utils.now * 1000).getFullYear() %> <%= themeConfig.siteName %></p>
+            <% if (themeConfig.footerInfo) { %><p class="footer-info"><%- themeConfig.footerInfo %></p><% } %>
         </div>
     </footer>
 """)
 
-EJS_TEMPLATES["partials/post-card.html"] = textwrap.dedent("""\
+EJS_TEMPLATES["includes/pagination"] = _d("""\
+    <% if (pagination.prev || pagination.next) { %>
+    <nav class="pagination">
+        <% if (pagination.prev) { %><a class="pagination-prev" href="<%= pagination.prev %>">← 上一页</a><% } %>
+        <% if (pagination.next) { %><a class="pagination-next" href="<%= pagination.next %>">下一页 →</a><% } %>
+    </nav>
+    <% } %>
+""")
+
+EJS_TEMPLATES["includes/post-card"] = _d("""\
     <article class="post-card">
-        <% if (post.feature) { %>
+        <% if (post.feature && themeConfig.showFeatureImage) { %>
         <div class="post-card-image">
-            <a href="<%= post.link %>">
-                <img src="<%= post.feature %>" alt="<%= post.title %>">
-            </a>
+            <a href="<%= post.link %>"><img src="<%= post.feature %>" alt="<%= post.title %>"></a>
         </div>
         <% } %>
         <div class="post-card-body">
-            <% if (post.isTop) { %>
-                <span class="post-pin">置顶</span>
-            <% } %>
-            <h2 class="post-card-title">
-                <a href="<%= post.link %>"><%= post.title %></a>
-            </h2>
+            <% if (post.isTop) { %><span class="post-pin">置顶</span><% } %>
+            <h2 class="post-card-title"><a href="<%= post.link %>"><%= post.title %></a></h2>
             <time class="post-card-date" datetime="<%= post.date %>"><%= post.dateFormat %></time>
-            <% if (post.tags && post.tags.length > 0) { %>
+            <% if (post.abstract) { %><div class="post-card-excerpt"><%- post.abstract %></div><% } %>
+            <% if (post.tags && post.tags.length) { %>
             <div class="post-card-tags">
-                <% post.tags.forEach(function(tag) { %>
-                    <a href="<%= tag.link %>" class="tag"><%= tag.name %></a>
-                <% }); %>
+                <% (post.tags || []).forEach(function (tag) { %><a href="<%= tag.link %>" class="tag"><%= tag.name %></a><% }) %>
             </div>
             <% } %>
         </div>
     </article>
 """)
+
 
 # ---------------------------------------------------------------------------
 # Starter CSS
@@ -1423,6 +1460,9 @@ def build_config(theme_name, engine, author):
         "author": author or "Anonymous",
         "description": f"A Gridea Pro theme using {engine} engine.",
         "repository": "",
+        # 注意：customConfig 项不要和站点内置字段同名（siteName、domain、showFeatureImage 等），
+        # Jinja2 的 theme_config 里同名时内置字段优先，自定义值会被遮住。
+        # 每页文章数、文章路径等由 Gridea Pro 的「主题设置」管理，也不要在这里重复定义。
         "customConfig": [
             {
                 "name": "primaryColor",
@@ -1432,22 +1472,6 @@ def build_config(theme_name, engine, author):
                 "card": "color",
                 "value": "#2563eb",
                 "note": "主题的主要颜色（HEX，如 #2563eb）"
-            },
-            {
-                "name": "showFeatureImage",
-                "label": "显示封面图",
-                "group": "样式",
-                "type": "toggle",
-                "value": True,
-                "note": "是否在文章列表中显示封面图"
-            },
-            {
-                "name": "postsPerPage",
-                "label": "每页文章数",
-                "group": "基础",
-                "type": "input",
-                "value": "10",
-                "note": "首页和博客页每页显示的文章数量"
             },
             {
                 "name": "enableDarkMode",
@@ -1522,6 +1546,8 @@ def create_theme(theme_name, engine, output_dir, author):
     """Create the full theme directory structure and files."""
     templates = select_templates(engine)
     theme_dir = Path(output_dir) / theme_name
+    ext = FILE_EXT[engine]
+    comp_dir = COMPONENT_DIR[engine]
 
     if theme_dir.exists():
         print(f"❌ 错误: 目录 '{theme_dir}' 已存在，请删除后重试或使用其他名称。")
@@ -1531,7 +1557,8 @@ def create_theme(theme_name, engine, output_dir, author):
     dirs = [
         theme_dir / "assets" / "media" / "images",
         theme_dir / "assets" / "styles",
-        theme_dir / "templates" / "partials",
+        theme_dir / "templates" / comp_dir,
+        theme_dir / "templates" / "pages",
     ]
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)
@@ -1541,10 +1568,11 @@ def create_theme(theme_name, engine, output_dir, author):
     config_path = theme_dir / "config.json"
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
-    # Write template files
-    for filename, content in templates.items():
-        filepath = theme_dir / "templates" / filename
+    # Write template files（键名不含扩展名，按引擎补 .html 或 .ejs）
+    for name, content in templates.items():
+        filepath = theme_dir / "templates" / (name + ext)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(content)
@@ -1554,7 +1582,7 @@ def create_theme(theme_name, engine, output_dir, author):
     with open(css_path, "w", encoding="utf-8") as f:
         f.write(STARTER_CSS)
 
-    # Write a placeholder image README
+    # Keep the empty images directory
     readme_path = theme_dir / "assets" / "media" / "images" / ".gitkeep"
     with open(readme_path, "w", encoding="utf-8") as f:
         f.write("")

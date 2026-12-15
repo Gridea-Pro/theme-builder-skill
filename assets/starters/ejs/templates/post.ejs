@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title><%= post.title %> | <%= themeConfig.siteName %></title>
+</head>
+<body class="post-detail">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <article class="post">
+            <header class="post-header">
+                <h1 class="post-title"><%= post.title %></h1>
+                <time class="post-date" datetime="<%= post.date %>"><%= post.dateFormat %></time>
+                <span class="post-reading"><%= post.stats.text %></span>
+                <% if (post.categories && post.categories.length) { %>
+                <div class="post-categories">
+                    <% (post.categories || []).forEach(function (category) { %><a href="<%= category.link %>" class="category"><%= category.name %></a><% }) %>
+                </div>
+                <% } %>
+                <% if (post.tags && post.tags.length) { %>
+                <div class="post-tags">
+                    <% (post.tags || []).forEach(function (tag) { %><a href="<%= tag.link %>" class="tag"><%= tag.name %></a><% }) %>
+                </div>
+                <% } %>
+            </header>
+
+            <% if (post.feature) { %>
+            <div class="post-feature"><img src="<%= post.feature %>" alt="<%= post.title %>"></div>
+            <% } %>
+
+            <div class="post-content"><%- post.content %></div>
+        </article>
+
+        <% if (post.prevPost || post.nextPost) { %>
+        <nav class="post-nav">
+            <% if (post.prevPost) { %><a class="post-nav-prev" href="<%= post.prevPost.link %>">← <%= post.prevPost.title %></a><% } %>
+            <% if (post.nextPost) { %><a class="post-nav-next" href="<%= post.nextPost.link %>"><%= post.nextPost.title %> →</a><% } %>
+        </nav>
+        <% } %>
+
+        <% if (post.relatedPosts && post.relatedPosts.length) { %>
+        <section class="related-posts">
+            <h2>推荐阅读</h2>
+            <ul>
+                <% (post.relatedPosts || []).forEach(function (item) { %><li><a href="<%= item.link %>"><%= item.title %></a> <time><%= item.dateFormat %></time></li><% }) %>
+            </ul>
+        </section>
+        <% } %>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

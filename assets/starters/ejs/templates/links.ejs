@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>友情链接 | <%= themeConfig.siteName %></title>
+</head>
+<body class="links">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <% var links = site.customConfig.links || []; %>
+        <div class="links-page">
+            <h1 class="page-title">友情链接</h1>
+            <div class="links-list">
+                <% if (links.length) { links.forEach(function (link) { %>
+                <a class="link-item" href="<%= link.siteLink %>" target="_blank" rel="noopener">
+                    <% if (link.avatar) { %><img src="<%= link.avatar %>" alt="<%= link.siteName %>"><% } %>
+                    <div>
+                        <div class="link-name"><%= link.siteName %></div>
+                        <% if (link.description) { %><div class="link-desc"><%= link.description %></div><% } %>
+                    </div>
+                </a>
+                <% }) } else { %>
+                <p>暂无友情链接。</p>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

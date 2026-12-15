@@ -1,0 +1,6 @@
+<footer class="site-footer">
+    <div class="footer-inner">
+        <p class="footer-copyright">&copy; <%= new Date(site.utils.now * 1000).getFullYear() %> <%= themeConfig.siteName %></p>
+        <% if (themeConfig.footerInfo) { %><p class="footer-info"><%- themeConfig.footerInfo %></p><% } %>
+    </div>
+</footer>

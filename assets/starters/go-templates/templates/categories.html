@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<head>
+    {{ template "head" . }}
+    <title>分类 | {{ .ThemeConfig.SiteName }}</title>
+</head>
+<body class="categories">
+    {{ template "header" . }}
+
+    <main class="site-main">
+        <div class="categories-page">
+            <h1 class="page-title">分类</h1>
+            <div class="category-list">
+                {{ range .Categories }}
+                <a class="category-item" href="{{ .Link }}">
+                    {{ if .Cover }}<img src="{{ .Cover }}" alt="{{ .Name }}">{{ end }}
+                    <span class="category-name">{{ .Name }}</span>
+                    <span class="category-count">{{ .Count }} 篇</span>
+                    {{ if .Description }}<p class="category-desc">{{ .Description }}</p>{{ end }}
+                </a>
+                {{ end }}
+            </div>
+        </div>
+    </main>
+
+    {{ template "footer" . }}
+</body>
+</html>

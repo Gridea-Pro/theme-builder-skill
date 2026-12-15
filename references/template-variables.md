@@ -1,10 +1,13 @@
 # Gridea Pro 模板变量完整参考
 
 > **这是主题开发中最重要的文件。** 渲染出错 80% 的原因是变量名拼写错误。编写任何模板代码之前，必须先查阅本文件。
+>
+> 依据：`backend/internal/template/types.go`（TemplateData 结构）和 `backend/internal/render/*_renderer.go`（三种引擎各自怎么把数据交给模板）。
+> **本文的 `config.xxx` / `theme_config.xxx` 写法是 Jinja2 的。** Go 和 EJS 的变量名不同，见 [三引擎变量路径对照](#三引擎变量路径对照)。
 
 ## 目录
 
-1. [全局变量](#全局变量)
+1. [全局变量](#全局变量)（含 [三引擎变量路径对照](#三引擎变量路径对照)）
 2. [Post 对象](#post-对象)
 3. [Tag 对象](#tag-对象)
 4. [Category 对象](#category-对象)
@@ -23,34 +26,75 @@
 
 ## 全局变量
 
-以下变量在**所有页面**中均可使用：
+以下变量在**所有页面**中均可使用（Jinja2 写法）：
 
 | 变量 | 类型 | 说明 |
 |------|------|------|
-| `config` | Object | 站点级配置对象（`site` 的别名，两者互通） |
-| `site` | Object | 站点级配置对象（与 `config` 同源） |
+| `config` / `site` | Object | 同一个对象：`customConfig`、`utils`，加上 `theme_config` 的全部键，再加 `posts` / `tags` / `categories` / `menus` 别名 |
 | `config.domain` | string | 站点域名，含协议头，无尾部斜杠。示例：`"https://myblog.com"` |
 | `config.siteName` | string | 站点名称 |
 | `config.siteDescription` | string | 站点描述 |
-| `config.avatar` | string | 头像图片路径 |
-| `config.logo` | string | Logo 图片路径 |
-| `theme_config` | Object | 主题自定义配置对象（来自 config.json 中 `customConfig` 的定义） |
-| `theme_config.xxx` | 视定义而定 | 通过 customConfig 中各项的 `name` 字段访问，如 `theme_config.primaryColor` |
+| `config.avatar` | string | 头像图片路径（来自站点数据 customConfig.avatar） |
+| `theme_config` | Object | 内置站点设置（见下表）+ 主题 customConfig 的值。**同名时内置字段优先** |
+| `theme_config.xxx` | 视定义而定 | customConfig 各项的 `name`，如 `theme_config.primaryColor` |
 | `menus` | []Menu | 导航菜单列表 |
-| `tags` | []Tag | 所有标签列表 |
-| `category` | Category | **当前分类对象**（仅在 `category.html` 渲染时被引擎赋值；其他页面里访问会得到空对象） |
-| `current_tag` / `tag` / `currentTag` | Tag | **当前标签对象**（三个名字是同一个数据的别名，仅在 `tag.html` 渲染时有效） |
-| `archives` | []ArchiveYear | 按年份分组的归档数据。**分组键是大写的 `Year` / `Posts`**（引擎 `ArchiveYearView` 没加 json tag），Jinja2 中必须写 `{% for group in archives %}{{ group.Year }}{% for post in group.Posts %}...`；写小写 `group.year` / `group.posts` 会**静默取到空值**（不报错、循环体不输出）。仅 `archives.html` 使用 |
+| `tags` | []Tag | 所有标签 |
+| `categories` | []Category | **所有分类**（带 `cover`、`description`、`count`） |
+| `current_tag` / `tag` / `currentTag` | Tag | 当前标签（仅 `tag` 页有值） |
+| `current_category` / `category` / `currentCategory` | Category | 当前分类（仅 `category` 页有值） |
+| `archives` | []ArchiveYear | 按年份分组的归档。**分组键是大写的 `Year` / `Posts`**（`ArchiveYearView` 没加 json tag），写小写 `group.year` 会**静默取到空值**。仅 `archives` 页有值 |
 | `links` | []Link | 友链列表（详见 [Link 对象](#link-对象)） |
-| `commentSetting` | Object | 评论平台配置（`platform` / `appId` / `serverURLs` 等，由 Gridea Pro 全局评论设置注入） |
-| `now` | time.Time | 当前时间（Go 的 `time.Time` 对象，可使用 `|date` 过滤器格式化） |
+| `theme_pages` | []string | `templates/pages/` 下独立页面的名字，如 `["about", "projects"]` |
+| `commentSetting` | Object | 评论设置：`showComment`、`commentPlatform`、`appId`、`serverURLs`、`repo`、`repoId`、`category`、`categoryId` 等 |
+| `pagination` | Pagination | 分页信息（列表页有值） |
+| `now` | time.Time | 当前时间（Go 的 `time.Time`，可用 `\|date:"2006"` 格式化） |
+
+> ❌ 没有 `config.logo`、`siteTitle`、`commentSetting.platform`（平台字段叫 `commentPlatform`）。
+> `siteTitle` 只在 Go（`.SiteTitle`）和 EJS（`siteTitle`）里有，Jinja2 需要自己拼标题。
+
+### 内置站点设置（theme_config 的固定字段）
+
+这些字段由 Gridea Pro 的站点设置提供，主题不能改名，也**不要在 customConfig 里声明同名项**（Jinja2 下会被内置值盖住，永远读不到用户填的值）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `siteName` / `siteDescription` / `domain` | string | 站点名称 / 描述 / 域名 |
+| `footerInfo` | string | 页脚信息（HTML，需 `\|safe`） |
+| `language` | string | 站点语言，如 `zh-CN` |
+| `dateFormat` | string | 日期格式 |
+| `showFeatureImage` | bool | 是否在列表显示封面图 |
+| `postPageSize` / `archivesPageSize` | int | 每页文章数 |
+| `feedEnabled` / `feedFullText` / `feedCount` | bool / bool / int | RSS 设置 |
+| `postPath` / `tagPath` / `tagsPath` / `categoryPath` / `categoriesPath` / `linkPath` / `memosPath` | string | 各类页面的路径前缀（用户可改，所以链接一律用 `post.link`、`tag.link` 等变量） |
+| `postUrlFormat` / `tagUrlFormat` / `themeName` | string | 其他内部设置 |
 
 ### config 与 theme_config 的区别
 
-- **`config`**：站点级配置，由 Gridea Pro 核心定义，包含 domain、siteName、siteDescription、avatar、logo 等
-- **`theme_config`**：主题自定义配置，由主题开发者在 config.json 的 `customConfig` 数组中声明，用户通过 GUI 面板设置值
+- **`theme_config`**：内置站点设置 + 主题 customConfig 的值，推荐用它读主题配置：`theme_config.primaryColor`
+- **`config` / `site`**：customConfig 和 theme_config 的合集，`config.siteName`、`config.avatar`、`config.primaryColor` 都能读到
 
-**切勿混淆！** 在模板中访问自定义配置项时，必须使用 `theme_config.xxx`，不能用 `config.xxx`。
+实际使用时，站点信息写 `config.siteName`，主题自定义项写 `theme_config.xxx`，可读性最好。
+
+### 三引擎变量路径对照
+
+| 数据 | Jinja2 | Go Templates | EJS |
+|------|--------|--------------|-----|
+| 站点名称 | `config.siteName` | `.ThemeConfig.SiteName` | `themeConfig.siteName` |
+| 站点域名 | `config.domain` | `.ThemeConfig.Domain` | `themeConfig.domain` |
+| 页脚信息 | `theme_config.footerInfo\|safe` | `safeHTML .ThemeConfig.FooterInfo` | `<%- themeConfig.footerInfo %>` |
+| 头像 | `config.avatar` | `.Site.CustomConfig.avatar` | `site.customConfig.avatar` |
+| 自定义配置 | `theme_config.primaryColor` | `.Site.CustomConfig.primaryColor` | `site.customConfig.primaryColor` |
+| 友链 | `links` | `.Site.CustomConfig.links` | `site.customConfig.links` |
+| 当前时间 | `now`（time.Time） | `.Site.Utils.Now`（Unix 秒，int64） | `site.utils.now`（Unix 秒） |
+| 页面标题 | 自己拼 | `.SiteTitle` | `siteTitle` |
+| 文章列表 / 当前文章 | `posts` / `post` | `.Posts` / `.Post` | `posts` / `post` |
+| 当前标签 / 分类 | `current_tag` / `current_category` | `.Tag` / `.Category` | `tag` / `category` |
+| 全部分类 | `categories` | `.Categories` | `categories` |
+| 独立页面列表 | `theme_pages` | `.ThemePages` | `themePages` |
+| 文章字段 | `post.dateFormat` | `.Post.DateFormat` | `post.dateFormat` |
+
+- **Go** 拿到的是结构体：字段用 PascalCase，访问不存在的字段（`.Config`、`.Now`、`.Links`、`.ThemeConfig.primaryColor`）**直接报错**；只有 `.Site.CustomConfig` 是 map，键名按 config.json 原样写
+- **EJS** 拿到的是 JSON：键名是 camelCase，`config`、`theme_config`、`links`、`now` 都是 undefined；Go 的空切片会变成 **`null`**，循环前要写 `(posts || []).forEach(...)`
 
 ---
 
@@ -63,7 +107,7 @@
 | `post.id` | string | 文章 ID |
 | `post.title` | string | 文章标题 |
 | `post.content` | template.HTML | 渲染后的 HTML 内容。**Jinja2 中必须用 `\|safe` 过滤器输出**，否则 HTML 标签会被转义 |
-| `post.abstract` | template.HTML | 摘要 HTML（来自正文 `<!-- more -->` 之前的内容，无则为空）。同样需要 `\|safe` 输出 |
+| `post.abstract` | template.HTML | 摘要 HTML：正文有 `<!-- more -->` 时取它之前的内容；没有时引擎**自动截取**正文前 200 字（正文不足 200 字则为空）。需要 `\|safe` 输出 |
 | `post.description` | string | 文章描述纯文本（无 HTML），适合用作 meta description |
 | `post.toc` | template.HTML | 自动生成的目录 HTML（基于正文 h2/h3）。需要 `\|safe` 输出，无目录时为空字符串 |
 | `post.date` | 引擎相关（见下） | 发布日期。**Jinja2 / EJS 中是 RFC3339 字符串**（如 `"2026-04-06T10:00:00+08:00"`，模板上下文经 JSON 序列化）；仅 Go Templates 中是 `time.Time`。**Jinja2 中对它用 `\|date:` 过滤器会直接报错、整页降级**；展示用 `post.dateFormat`，相对时间用 `post.date\|relative`，`datetime` 属性 / JSON-LD 直接输出 `{{ post.date }}`（RFC3339 本身合法） |
@@ -79,6 +123,7 @@
 | `post.stats` | PostStats | 文章统计信息（字数、阅读分钟数等，详见 [PostStats 对象](#poststats-对象)） |
 | `post.prevPost` | SimplePostView \| null | **数组中更早一项的文章**（按 CreatedAt 降序排序后的 i-1）。**注意 Gridea Pro 的语义与 Hexo / Hugo 相反：prevPost 实际是更新的一篇**。详见 [SimplePostView](#simplepostview-对象prevpost--nextpost) |
 | `post.nextPost` | SimplePostView \| null | **数组中更晚一项的文章**（i+1，即更老的一篇）。访问前用 `{% if post.nextPost %}` 判空 |
+| `post.relatedPosts` | []SimplePostView | **推荐阅读**：引擎按标题、正文、标签、分类的相似度算出的最多 4 篇相关文章，可能为空数组。元素字段同 SimplePostView，另有 `dateFormat` |
 | `post.isTop` | bool | 是否置顶 |
 | `post.published` | bool | 是否已发布 |
 | `post.hideInList` | bool | 是否在列表中隐藏 |
@@ -91,7 +136,23 @@
 - **`post.feature` 可能为空**：展示特色图片前必须判断是否为空字符串
 - **`post.prevPost` / `post.nextPost` 可能为 `null`**：第一篇/最后一篇会缺一个方向；模板中务必先判空再用
 - **`post.prevPost` 的方向语义反直觉**：在 Hexo / Hugo 习惯里 prev = 更早，但 Gridea Pro 的 `prevPost` 实际是数组前一项（即更新的一篇）。如果是从其他生态移植主题，**别照搬"上一篇 = 更早"的标签**，要么按 Gridea 实际方向写，要么交换 prevPost / nextPost 的位置
-- **`post.toc` / `post.abstract` 默认空字符串**：未生成时不会报错，可直接 `{% if post.toc %}` 判空
+- **`post.toc` / `post.abstract` 可能为空字符串**：未生成时不会报错，可直接 `{% if post.toc %}` 判空
+- **专属模板的文章没有上下篇和推荐阅读**：用 `about.html` 这类文章专属模板渲染时，`prevPost` / `nextPost` / `relatedPosts` 都不计算
+
+### 推荐阅读示例
+
+```jinja2
+{% if post.relatedPosts %}
+<section class="related-posts">
+  <h2>推荐阅读</h2>
+  <ul>
+    {% for item in post.relatedPosts %}
+      <li><a href="{{ item.link }}">{{ item.title }}</a> <time>{{ item.dateFormat }}</time></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+```
 
 ---
 
@@ -109,16 +170,32 @@
 
 ## Category 对象
 
-分类对象。文章对象上的 `post.categories[]` 由 `Category` 元素组成；当 Gridea Pro 渲染分类列表页 `category.html` 时，`category` 全局变量也会被赋值为当前分类。
+`post.categories[]`、全局 `categories`、当前分类 `current_category`（`category`）都是这个结构。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `category.name` | string | 分类名称 |
 | `category.slug` | string | URL 用的 slug |
 | `category.link` | string | 分类页 URL，例如 `/category/<slug>/` |
-| `category.count` | int | 使用该分类的文章数量（仅在分类列表页 `category` 全局变量上有效） |
+| `category.count` | int | 该分类的文章数量 |
+| `category.cover` | string | 分类封面图（用户在分类设置里上传，可能为空） |
+| `category.description` | string | 分类描述（可能为空） |
 
-> Gridea Pro 引擎会自动为**每个**有文章的分类渲染 `/category/<slug>/`（模板名 `category`），数据由 `RenderCategoryPages` 注入。**没有**全局的"所有分类"索引页，也**没有** `categories` 数组全局变量；如果需要分类总览页，要么在自定义页面里用 `posts` 自行聚合 `post.categories`，要么走 `tags.html`。
+> 引擎会为每个有文章的分类渲染 `/category/<slug>/`（模板 `category`，缺失时退回 `tag` 模板），并渲染全部分类页 `/categories/`（模板 `categories`，缺失时退回 `tags` 模板）。全局 `categories` 在所有页面都能用。
+
+### 分类总览页示例（categories.html）
+
+```jinja2
+{% for category in categories %}
+  <a class="category-card" href="{{ category.link }}">
+    {% if category.cover %}<img src="{{ category.cover }}" alt="{{ category.name }}" loading="lazy">{% endif %}
+    <h2>{{ category.name }} <span>{{ category.count }}</span></h2>
+    {% if category.description %}<p>{{ category.description }}</p>{% endif %}
+  </a>
+{% empty %}
+  <p>还没有分类</p>
+{% endfor %}
+```
 
 ### 在文章卡片上展示分类
 
@@ -126,7 +203,7 @@
 {% if post.categories|length > 0 %}
   <span class="post-cats">
     {% for cat in post.categories %}
-      <a href="{{ cat.link }}">{{ cat.name }}</a>{% if not loop.last %} · {% endif %}
+      <a href="{{ cat.link }}">{{ cat.name }}</a>{% if not forloop.Last %} · {% endif %}
     {% endfor %}
   </span>
 {% endif %}
@@ -136,15 +213,15 @@
 
 ## PostStats 对象
 
-`post.stats` 字段，文章字数 / 阅读时长信息，由引擎在 build 阶段算好。
+`post.stats` 字段，由引擎在构建阶段算好。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `post.stats.words` | int | 字数（CJK 字符感知） |
-| `post.stats.minutes` | int | 阅读分钟数（按约 400 字/分钟） |
-| `post.stats.text` | string | 已格式化的阅读时长描述，如 `"5 min read"` |
+| `post.stats.minutes` | int | 阅读分钟数（按约 **600 字/分钟**，最少 1） |
+| `post.stats.text` | string | 已格式化的阅读时长，如 `"5 分钟阅读"` |
 
-> Jinja2 主题里也可以用 `post.content | reading_time` / `post.content | word_count` 自行算，但 `post.stats` 是引擎已经算好的、零成本的常量，**优先用 `post.stats`**。
+> Jinja2 还提供 `post.content|reading_time` / `post.content|word_count` 过滤器，但 `reading_time` 按 **400 字/分钟**算，和 `post.stats.minutes` 的结果不一样。同一主题里请统一用 `post.stats`。
 
 ---
 
@@ -158,6 +235,7 @@
 | `post.prevPost.link` | string | 邻接文章 URL |
 | `post.prevPost.fileName` | string | 邻接文章源文件名 |
 | `post.prevPost.feature` | string | 邻接文章特色图片 URL（可能为空） |
+| `item.dateFormat` | string | 仅 `relatedPosts` 的元素有值：格式化好的日期 |
 
 `post.nextPost` 字段集合相同。两者**都可能为 `null`**（例如第一篇没有 `prevPost`），使用前必须判空。
 
@@ -184,12 +262,20 @@
 |------|------|------|
 | `menu.name` | string | 菜单显示名称 |
 | `menu.link` | string | 菜单链接 URL |
+| `menu.openType` | string | `"Internal"` 或 `"External"`。External 应该加 `target="_blank" rel="noopener"` |
+| `menu.children` | []Menu | 子菜单（可能不存在或为空） |
+
+```jinja2
+{% for menu in menus %}
+  <a href="{{ menu.link }}"{% if menu.openType == "External" %} target="_blank" rel="noopener"{% endif %}>{{ menu.name }}</a>
+{% endfor %}
+```
 
 ---
 
 ## Pagination 对象
 
-分页对象，仅在支持分页的页面中可用（index.html、blog.html）。
+分页对象，在分页的列表页中有值：index、blog、archives、tag、category。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -236,10 +322,12 @@
 
 ## Link 对象
 
-友链条目对象。Gridea Pro 把全部友链**同时**暴露为两条路径，两者**指向同一份数据**：
+友链条目对象。友链存放在站点数据的 `customConfig.links` 里。Jinja2 同时暴露为两条路径，指向同一份数据：
 
 - `links` —— 顶层变量，所有页面都可用
-- `theme_config.links` —— 经由 `customConfig.links` 合并到 `theme_config` 上，所有页面都可用
+- `theme_config.links` —— 经由 customConfig 合并到 `theme_config` 上
+
+Go 写 `.Site.CustomConfig.links`，EJS 写 `site.customConfig.links`（两者都**没有**顶层 links）。
 
 > ⚠️ 字段名是从 domain.Link 注入时**重命名**过的（参见 `backend/internal/engine/data_builder.go`）。模板中**不能**写 `link.name` / `link.url`，必须用下表的字段名。
 
@@ -284,29 +372,29 @@
 
 ## 各页面可用变量表
 
-> **全局变量（所有页面都有）**：`config` / `site` / `theme_config` / `menus` / `tags` / `links` / `commentSetting` / `now`。下表只列出每个页面**额外**注入的变量。
+> **全局变量（所有页面都有）**：`config` / `site` / `theme_config` / `menus` / `tags` / `categories` / `links` / `theme_pages` / `commentSetting` / `now`。下表只列出每个页面**额外**有值的变量。
 
-| 页面模板 | 额外注入的变量 | 引擎渲染逻辑 |
-|----------|----------------|--------------|
-| `index.html` | `posts`, `pagination` | 首页（自动分页生成 `/page/2/`、`/page/3/` …） |
-| `blog.html` | `posts`, `pagination` | 博客列表页 |
-| `post.html` | `post` | 文章详情页（每篇文章一个），`post.prevPost` / `post.nextPost` 由引擎自动注入 |
-| `archives.html` | `posts`, `archives`, `pagination` | 归档页（`archives` 是按年份分组的 `[]ArchiveYear`，**分组键为大写 `Year` / `Posts`**） |
-| `tag.html` | `posts`, `tag`, `current_tag`, `currentTag`, `pagination` | **每个标签**一份，渲染到 `/tag/<slug>/`；`tag` 是当前标签对象 |
-| `tags.html` | （仅全局变量） | 全站标签索引页（用 `tags` 全局列表渲染） |
-| `category.html` | `posts`, `category`, `pagination` | **每个分类**一份，渲染到 `/category/<slug>/`；`category` 是当前分类对象 |
-| `memos.html` | `memos` | 闪念列表页 |
-| `links.html` | （仅全局变量；`links` 即在那里） | 友链页 |
-| `about.html` | （仅全局变量） | 关于页（一般主题只渲染静态文案） |
-| `404.html` | （仅全局变量） | 404 页 |
+| 页面模板 | 额外有值的变量 | 输出 |
+|----------|----------------|------|
+| `index` | `posts`, `pagination` | `/`、`/page/2/` …（**必需**） |
+| `post` | `post` | 每篇文章一页（**必需**），`post.prevPost` / `nextPost` / `relatedPosts` 已算好 |
+| `blog` | `posts`, `pagination` | `/blog/` |
+| `archives` | `posts`, `archives`, `pagination` | `/archives/`（`archives` 分组键为大写 `Year` / `Posts`） |
+| `tags` | （仅全局） | `/tags/` |
+| `tag` | `posts`, `current_tag`（`tag`）, `pagination` | 每个标签一页 `/tag/<slug>/` |
+| `categories` | （仅全局，用 `categories`） | `/categories/`；没有这个模板时用 `tags` 模板渲染 |
+| `category` | `posts`, `current_category`（`category`）, `pagination` | 每个分类一页 `/category/<slug>/`；没有这个模板时用 `tag` 模板渲染 |
+| `links` | （仅全局，`links` 即友链） | `/links/` |
+| `memos` | `memos` | `/memos/` |
+| `404` | （仅全局） | `/404.html` |
+| `pages/<slug>` | （仅全局） | `/<slug>/`，见 `theme-architecture.md` |
 
 ### 关键区别
 
-- **`index.html` vs `blog.html`**：两者结构基本一样、都有 `posts` 和 `pagination`，区别在于站点是否启用 blog 路径作为博客入口
-- **`tag.html` 与 `category.html`**：引擎对每个 tag/category **逐一**渲染一份；当前对象分别叫 `tag` / `category`，均带 `count` 字段
-- **`tags.html`**：注意它**没有** `posts`，只有全局 `tags` 列表（要按标签筛文章得自己客户端分组）
-- **没有 `categories.html`**：引擎不会渲染全站分类索引页。如果主题里写了这个文件，不会被当成入口生成；要做分类总览要么写在 `tags.html` 里，要么自定义页面
-- **404.html**：变量最少，仅靠全局变量
+- **`index` vs `blog`**：两者结构基本一样、都有 `posts` 和 `pagination`
+- **`tags` 没有 `posts`**：只有全局 `tags` 列表
+- **列表页的 `posts` 已过滤**：index / blog / archives / tag / category 的 `posts` 不含 `hideInList` 的文章
+- **根目录的 `about.html` 不是「关于页」模板**：它只在存在文件名为 `about` 的文章时，作为这篇文章的专属模板使用（变量同 `post`）。独立的关于页请写 `templates/pages/about.html`
 
 ---
 
@@ -316,12 +404,14 @@
 
 | 路径 | 说明 | 何时生成 |
 |------|------|----------|
-| `/api/search.json` | 全站搜索索引 JSON。schema：`[{title, link, date, tags, content}]`，其中 `content` 是去 HTML 后的纯文本前 3000 字符 | 始终生成 |
+| `/api/search.json` | 全站搜索索引 JSON。schema：`[{title, link, date, tags, content}]`。`date` 是按站点日期格式**格式化好的字符串**（不是 ISO 时间），`tags` 是标签名数组，`content` 是去 HTML 后的纯文本前 3000 字；不含 `hideInList` 的文章 | 始终生成 |
 | `/feed.xml` | RSS 订阅源 | 当主题配置里 `feedEnabled = true` 时生成 |
 | `/atom.xml` | Atom 订阅源 | 同上 |
 | `/sitemap.xml` | 站点地图 | 当 SEO 设置里 `sitemapEnabled = true` 时生成 |
 | `/robots.txt` | 爬虫规则 | 当 SEO 设置里 `robotsEnabled = true` 时生成 |
 | `/manifest.json` | PWA Manifest | 当 PWA 启用时生成 |
+| `/llms.txt` | 给大模型读的站点索引 | 默认生成；站点 `static/` 里有自定义 llms.txt 时用用户的 |
+| `<head>` 里的 SEO 标签 | meta description、canonical、Open Graph、Twitter Card、JSON-LD、统计代码 | 按 SEO 设置开关注入，见 `seo-and-meta.md` |
 
 ### 用 `/api/search.json` 做客户端搜索
 
@@ -352,12 +442,12 @@ fetch('/api/search.json')
 
 ```go
 {{/* Go Templates */}}
-{{ .Config.SiteName }}
+{{ .ThemeConfig.SiteName }}
 ```
 
 ```ejs
 <!-- EJS -->
-<%= config.siteName %>
+<%= themeConfig.siteName %>
 ```
 
 ### 输出原始 HTML（不转义）
@@ -456,14 +546,14 @@ fetch('/api/search.json')
 
 ```go
 {{/* Go Templates */}}
-{{ .Config.SiteName }}
-{{ .ThemeConfig.primaryColor }}
+{{ .ThemeConfig.SiteName }}
+{{ .Site.CustomConfig.primaryColor }}
 ```
 
 ```ejs
 <!-- EJS -->
-<%= config.siteName %>
-<%= theme_config.primaryColor %>
+<%= themeConfig.siteName %>
+<%= site.customConfig.primaryColor %>
 ```
 
 ### 带索引的循环
@@ -497,13 +587,13 @@ fetch('/api/search.json')
 ```
 
 ```go
-{{/* Go Templates */}}
-{{ template "partials/header.html" . }}
+{{/* Go Templates：组件放 templates/includes/header.html，模板名就是文件名 */}}
+{{ template "header" . }}
 ```
 
 ```ejs
-<!-- EJS -->
-<%- include('partials/header') %>
+<!-- EJS：路径相对当前文件，组件文件必须是 .ejs -->
+<%- include('./includes/header') %>
 ```
 
 ### 模板继承
@@ -525,33 +615,31 @@ fetch('/api/search.json')
 ```
 
 ```go
-{{/* Go Templates — 使用 define/template，无原生继承 */}}
-{{/* base.html */}}
+{{/* Go Templates — 没有继承，每个页面写完整骨架，用 includes 组件组装 */}}
+{{/* index.html */}}
 <!DOCTYPE html>
 <html>
-<head><title>{{ template "title" . }}</title></head>
-<body>{{ template "content" . }}</body>
-</html>
-
-{{/* index.html */}}
-{{ define "title" }}{{ .Config.SiteName }}{{ end }}
-{{ define "content" }}
+<head>{{ template "head" . }}<title>{{ .ThemeConfig.SiteName }}</title></head>
+<body>
+  {{ template "header" . }}
   <h1>文章列表</h1>
-{{ end }}
+  {{ template "footer" . }}
+</body>
+</html>
 ```
 
 ```ejs
-<!-- EJS — 无原生继承，用 include 模拟 -->
-<!-- partials/head.ejs -->
+<!-- EJS — 无继承，同样每页写完整骨架 + include -->
+<!-- index.ejs -->
 <!DOCTYPE html>
 <html>
-<head><title><%= title %></title></head>
+<head><%- include('./includes/head') %><title><%= themeConfig.siteName %></title></head>
 <body>
-
-<!-- index.ejs -->
-<%- include('partials/head', { title: config.siteName }) %>
+  <%- include('./includes/header') %>
   <h1>文章列表</h1>
-<%- include('partials/footer') %>
+  <%- include('./includes/footer') %>
+</body>
+</html>
 ```
 
 ### 访问站点配置与主题配置
@@ -564,14 +652,14 @@ fetch('/api/search.json')
 
 ```go
 {{/* Go Templates */}}
-站点名称：{{ .Config.SiteName }}
-主题自定义色：{{ .ThemeConfig.primaryColor }}
+站点名称：{{ .ThemeConfig.SiteName }}
+主题自定义色：{{ .Site.CustomConfig.primaryColor }}
 ```
 
 ```ejs
 <!-- EJS -->
-站点名称：<%= config.siteName %>
-主题自定义色：<%= theme_config.primaryColor %>
+站点名称：<%= themeConfig.siteName %>
+主题自定义色：<%= site.customConfig.primaryColor %>
 ```
 
 ### 日期格式化
@@ -597,16 +685,16 @@ fetch('/api/search.json')
 ```
 
 ```go
-{{/* Go Templates */}}
-{{ .Now.Format "2006-01-02" }}
-{{ .Post.DateFormat }}                  {{/* 已格式化好的字符串 */}}
-{{ .Post.Date.Format "2006-01-02" }}    {{/* 自定义格式 */}}
+{{/* Go Templates：.Post.Date 是 time.Time；没有 .Now，now 函数返回 int64 */}}
+{{ .Post.DateFormat }}                         {{/* 已格式化好的字符串 */}}
+{{ formatDate .Post.Date "YYYY-MM-DD" }}       {{/* 自定义格式 */}}
+{{ .Post.Date.Format "2006-01-02" }}           {{/* 同上 */}}
 ```
 
 ```ejs
-<!-- EJS -->
-<%= now.Format("2006-01-02") %>
+<!-- EJS：post.date 是 RFC3339 字符串；当前时间是 site.utils.now（Unix 秒） -->
 <%= post.dateFormat %>
+<%= new Date(site.utils.now * 1000).getFullYear() %>
 ```
 
 ### 字符串长度
@@ -657,9 +745,13 @@ fetch('/api/search.json')
 | `{{ post.date\|date:"2006-01-02" }}` | `{{ post.dateFormat }}` / `{{ post.date\|relative }}` / `{{ post.date\|slice:":10" }}` | Jinja2 中 `post.date` 是 RFC3339 字符串，`\|date:` 过滤器要求 time.Time，**用错直接报错整页降级** |
 | `{% for g in archives %}{{ g.year }} … {{ g.posts }}` | `{{ g.Year }}` / `{{ g.Posts }}` | archives 分组键是大写（struct 无 json tag），小写静默取空 |
 | `{% if not x == y %}` | `{% if x != y %}` | Pongo2 中解析为 `(not x) == y`，恒 false 且不报错 |
-| `post.readingTime` | `post.stats.text` 或 `post.stats.minutes` | 阅读时长在 `post.stats` 子对象里 |
+| `post.readingTime` | `post.stats.text` 或 `post.stats.minutes` | 阅读时长在 `post.stats` 子对象里（`text` 形如「5 分钟阅读」） |
+| `post.related` / `relatedPosts`（全局） | `post.relatedPosts` | 推荐阅读挂在文章对象上 |
 | `post.next` / `post.prev` | `post.nextPost` / `post.prevPost` | 字段名带 `Post` 后缀，且**注意 prev / next 的方向语义与 Hexo 相反**（见 [SimplePostView](#simplepostview-对象prevpost--nextpost)） |
-| `categories`（全局变量） | 没有这个全局，`category.html` 里只有 `category`（当前分类） + `posts` | 引擎不暴露"所有分类"列表；要分类总览需自己从 `posts[].categories` 聚合 |
+| `config.logo` | `config.avatar`，或在 customConfig 里自己声明一个 logo 项 | 没有 logo 字段 |
+| `commentSetting.platform` | `commentSetting.commentPlatform` | JSON 键名是 `commentPlatform` |
+| `siteTitle`（Jinja2） | `{{ post.title }} \| {{ config.siteName }}` | Jinja2 上下文没有 siteTitle，只有 Go / EJS 有 |
+| `loop.length` | `posts\|length` | Pongo2 的 `loop.*` 会映射到 `forloop`，但没有 length |
 | `config.title` | `config.siteName` | 站点名称字段为 `siteName` |
 | `config.url` | `config.domain` | 域名字段为 `domain` |
 | `tag.posts_count` | `tag.count` | 标签文章数字段为 `count` |
@@ -669,4 +761,7 @@ fetch('/api/search.json')
 | `link.icon` | `link.avatar` | 友链头像字段为 `avatar`，没有 `icon` |
 | `theme_config` 写成 `themeConfig` | `theme_config` | 模板中使用下划线命名 |
 | `pagination.previous` | `pagination.prev` 或 `pagination.prevURL` | 字段简写为 `prev` / `next`（也有 `prevURL` / `nextURL` 全名） |
+| Go：`.Config.SiteName` | `.ThemeConfig.SiteName` | Go 没有 `.Config`，访问即报错 |
+| Go：`.ThemeConfig.primaryColor` | `.Site.CustomConfig.primaryColor` | 自定义配置在 map 里 |
+| EJS：`config.siteName` / `theme_config.x` | `themeConfig.siteName` / `site.customConfig.x` | EJS 拿到的是 JSON 键名 |
 | `{{ value\|default("x") }}` | `{{ value\|default:"x" }}` | Pongo2 过滤器参数用冒号 |

@@ -112,10 +112,11 @@ CustomConfig 用 index 访问,跑通 validate 和 render 测试。
 ├── scripts/
 │   ├── scaffold_theme.py     # 生成脚手架
 │   ├── validate_syntax.py    # 静态语法/变量名校验
-│   └── render_test.py        # 用 mock 数据渲染全部页面
+│   ├── render_test.py        # 用 mock 数据渲染全部页面（--gridea-pro 走真实引擎）
+│   └── engine_harness.go.tmpl  # 真实引擎渲染用的 Go 程序模板
 └── assets/
-    ├── starters/             # 三引擎起始模板
-    └── mock-data.json        # 测试 fixture
+    ├── starters/             # 三引擎起始模板（脚手架输出的快照）
+    └── mock-data*.json       # 测试数据，结构与 Gridea Pro 的 TemplateData 一致
 ```
 
 以上是 **Skill 本体**。根目录另有一层 DSH 插件封装（`src/`、`lib/`、`package.json`、`tsconfig.json`、`cordis.patch.yml`、`overlay.yml`）—— 只用 Claude / Cursor 这类 Skill 客户端的话，**这些文件可以完全忽略**，不影响任何功能。

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title><%= themeConfig.siteName %></title>
+</head>
+<body class="home">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="post-list">
+            <% (posts || []).forEach(function (post) { %>
+                <%- include('./includes/post-card', { post: post }) %>
+            <% }) %>
+        </div>
+        <%- include('./includes/pagination') %>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>
