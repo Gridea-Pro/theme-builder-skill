@@ -67,7 +67,19 @@
     {
       "name": "归档",
       "link": "/archives/",
-      "openType": "Internal"
+      "openType": "Internal",
+      "children": [
+        {
+          "name": "标签",
+          "link": "/tags/",
+          "openType": "Internal"
+        },
+        {
+          "name": "分类",
+          "link": "/categories/",
+          "openType": "Internal"
+        }
+      ]
     },
     {
       "name": "标签",

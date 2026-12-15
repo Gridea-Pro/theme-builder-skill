@@ -1,7 +1,16 @@
 <footer class="site-footer">
     <div class="footer-inner">
+        {{ with .Site.CustomConfig.footerSlogan }}<p class="footer-slogan">{{ . }}</p>{{ end }}
         <p class="footer-copyright">&copy; {{ .ThemeConfig.SiteName }}</p>
     {{/* now 返回 int64 时间戳，不能直接交给 formatDate（它只收 time.Time） */}}
         {{ with .ThemeConfig.FooterInfo }}<p class="footer-info">{{ safeHTML . }}</p>{{ end }}
+        {{ if or .Site.CustomConfig.socialGithub .Site.CustomConfig.socialTwitter }}
+        <p class="footer-social">
+            {{ with .Site.CustomConfig.socialGithub }}<a href="{{ . }}" target="_blank" rel="noopener">GitHub</a>{{ end }}
+            {{ with .Site.CustomConfig.socialTwitter }}<a href="{{ . }}" target="_blank" rel="noopener">Twitter</a>{{ end }}
+        </p>
+        {{ end }}
     </div>
 </footer>
+{{/* customJS 要用 safeJS，否则 html/template 会把它转义成一个 JS 字符串 */}}
+{{ with .Site.CustomConfig.customJS }}<script>{{ safeJS . }}</script>{{ end }}

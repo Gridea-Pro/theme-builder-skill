@@ -77,6 +77,18 @@ class Issue:
 # Utility: extract template tag contents
 # ---------------------------------------------------------------------------
 
+def _mask_strings(text):
+    """把标签内的字符串字面量换成 "S"，只用于检查运算符写法。"""
+    return re.sub(r'"[^"]*"|\'[^\']*\'', '"S"', text)
+
+
+# `not X in Y`：X 可以是字符串、变量、带过滤器的变量（link|lower）或括号包住的单个值（(link)）。
+# `not (x in y)` 不会命中，因为右括号后面不是 in。
+_NOT_X_IN_RE = re.compile(
+    r"""\bnot\s+(?:\([^()]*\)|(?:"[^"]*"|'[^']*'|[\w.]+)(?:\|\w+(?::(?:"[^"]*"|'[^']*'|[\w.]+))?)*)\s+in\b"""
+)
+
+
 def _extract_jinja2_tags(content):
     """Yield (line_no, tag_type, inner_text) for {{ }}, {% %}, {# #} tags."""
     patterns = [
@@ -179,11 +191,14 @@ def _validate_jinja2(filepath, content, theme_dir):
                 "Pongo2 不支持 'is defined' 测试"
             ))
 
+        # 字符串字面量先换成占位，免得 "do not show in list" 这类文字被当成运算符
+        code = _mask_strings(inner)
+
         # ERROR: 'not in' operator — Pongo2 uses 'not x in y'
-        if re.search(r"\bnot\s+in\b", inner):
+        if re.search(r"\bnot\s+in\b", code):
             issues.append(Issue(
                 ERROR, rel, line_no,
-                "Pongo2 不支持 'not in'，请使用 'not x in y' 形式"
+                "Pongo2 不支持 'not in'，请写成 not (x in y)，括号不能省"
             ))
 
         # ERROR: inline ternary  'x if cond else y'
@@ -235,14 +250,17 @@ def _validate_jinja2(filepath, content, theme_dir):
                 "检测到 strftime 格式字符，Pongo2 使用 Go 风格日期格式 (如 2006-01-02)"
             ))
 
-        # WARN: newlines within template tags
-        if "\n" in inner:
-            issues.append(Issue(
-                WARN, rel, line_no,
-                "模板标签内包含换行符，可能导致 Pongo2 解析异常"
-            ))
+        # ERROR: `not X in Y` — Pongo2 先算 not X，再拿布尔值去 in，结果几乎恒为假
+        if tag_type in ("block", "var"):
+            if _NOT_X_IN_RE.search(code):
+                issues.append(Issue(
+                    ERROR, rel, line_no,
+                    "Pongo2 里 not 的优先级比 in 高，`not \"x\" in y` 会先算 not \"x\"，结果几乎恒为假；请写成 not (\"x\" in y)"
+                ))
 
     # --- 引擎里不存在或改了名的变量 ---
+    # 模板自己 {% set siteTitle = ... %} / {% with siteTitle=... %} 时不算误用
+    defines_site_title = re.search(r"\{%[-\s]*(?:set|with)\s+siteTitle\b", content) is not None
     for line_no, tag_type, inner, full in _extract_jinja2_tags(content):
         if tag_type == "comment":
             continue
@@ -256,7 +274,7 @@ def _validate_jinja2(filepath, content, theme_dir):
                 ERROR, rel, line_no,
                 "评论平台字段是 commentSetting.commentPlatform，不是 commentSetting.platform"
             ))
-        if re.search(r"(?<![\w.])siteTitle\b", inner):
+        if re.search(r"(?<![\w.])siteTitle\b", inner) and not defines_site_title:
             issues.append(Issue(
                 WARN, rel, line_no,
                 "Jinja2 上下文里没有 siteTitle（只有 Go / EJS 有），页面标题请用 {% block title %} 自己拼"
@@ -311,7 +329,8 @@ def _validate_jinja2(filepath, content, theme_dir):
     # WARN: missing |safe on .content output
     for line_no, tag_type, inner, full in _extract_jinja2_tags(content):
         if tag_type == "var":
-            if re.search(r"\.content\b", inner) and "safe" not in inner:
+            plain_text = re.search(r"\|\s*(?:striptags|truncate\w*|length|wordcount|escape|e)\b", inner)
+            if re.search(r"\.content\b", inner) and "safe" not in inner and not plain_text:
                 issues.append(Issue(
                     WARN, rel, line_no,
                     "输出 .content 时建议使用 |safe 过滤器以渲染 HTML"
@@ -562,6 +581,38 @@ ENGINE_ALIASES = {
 }
 
 
+def _guess_engine_from_files(theme_dir):
+    """按 Gridea Pro render/factory.go 的规则，从 templates/ 根目录的文件推断引擎。
+
+    与 render_test.py 的 guess_engine_from_files 一致：.ejs → ejs；.jinja2/.j2 → jinja2；
+    .gohtml → go；只有 .html 时看每个文件前 8KB 有没有 {% 语句，有就是 jinja2，否则 go。
+    """
+    templates_dir = os.path.join(theme_dir, "templates")
+    try:
+        names = [n for n in os.listdir(templates_dir) if os.path.isfile(os.path.join(templates_dir, n))]
+    except OSError:
+        return "ejs"
+    exts = {os.path.splitext(n)[1].lower() for n in names}
+    if ".ejs" in exts:
+        return "ejs"
+    if ".jinja2" in exts or ".j2" in exts:
+        return "jinja2"
+    if ".gohtml" in exts:
+        return "go"
+    htmls = [n for n in names if n.lower().endswith(".html")]
+    if htmls:
+        for n in htmls:
+            try:
+                with open(os.path.join(templates_dir, n), "rb") as f:
+                    head = f.read(8 * 1024)
+                if re.search(rb"\{%[-\s]*[A-Za-z_]", head):
+                    return "jinja2"
+            except OSError:
+                pass
+        return "go"
+    return "ejs"
+
+
 def _find_page(templates_dir, name, engine):
     for ext in PAGE_EXTS.get(engine, (".html", ".ejs")):
         if os.path.isfile(os.path.join(templates_dir, name + ext)):
@@ -588,6 +639,8 @@ def _validate_cross_engine(theme_dir, engine):
         return issues
 
     raw_engine = config.get("engine") or config.get("templateEngine")
+    if isinstance(raw_engine, str):
+        raw_engine = raw_engine.strip()
     if "engine" not in config and "templateEngine" in config:
         issues.append(Issue(
             WARN, "config.json", None,
@@ -765,6 +818,8 @@ def validate_theme(theme_dir):
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
             engine = config.get("engine") or config.get("templateEngine")
+            if isinstance(engine, str):
+                engine = engine.strip()  # 与 render/factory.go 一致，先去掉首尾空格
         except Exception:
             engine = None
 
@@ -786,7 +841,12 @@ def validate_theme(theme_dir):
         "ejs": _validate_ejs,
     }
 
-    validator = engine_validators.get(ENGINE_ALIASES.get(str(engine or "").lower()))
+    engine_key = ENGINE_ALIASES.get(str(engine or "").lower())
+    if engine_key is None and os.path.isdir(templates_dir):
+        # 没写 engine（或写错）时按 Gridea Pro 的规则推断，逐文件检查照常进行
+        engine_key = _guess_engine_from_files(theme_dir)
+        engine = engine_key
+    validator = engine_validators.get(engine_key)
 
     files_with_issues = set()
 

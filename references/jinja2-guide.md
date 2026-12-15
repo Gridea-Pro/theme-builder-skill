@@ -53,7 +53,7 @@
 **关键规则**：
 - `{{ }}` 内的内容会被自动 HTML 转义
 - 要输出 HTML 原文必须使用 `|safe` filter
-- 所有 `{{ }}` 和 `{% %}` 标签内容必须写在同一行（不可换行）
+- 标签可以跨行（Pongo2 本身不允许，Gridea Pro 的 SanitizingLoader 在解析前会把标签内的换行换成空格），但写在一行更好读
 
 ### 1.2 注释
 
@@ -167,8 +167,8 @@
   <div>关于页面</div>
 {% endif %}
 
-{# 否定包含 —— 注意语序 #}
-{% if not "about" in post.link %}
+{# 否定包含 —— 必须加括号 #}
+{% if not ("about" in post.link) %}
   <div>不是关于页面</div>
 {% endif %}
 ```
@@ -176,7 +176,7 @@
 **关键规则**：
 - 使用 `and`、`or`、`not`，不可使用 `&&`、`||`、`!`
 - 不支持 `is defined` 测试，直接用变量名判断真假即可
-- 否定包含写 `not x in y`，不可写 `x not in y`
+- 否定包含写 `not ("x" in y)`：不加括号的 `not "x" in y` 会先算 `not "x"`，恒为假且不报错；`x not in y` 直接解析失败
 - 不支持 Python 三元表达式 `a if cond else b`
 
 ### 1.6 循环 (for)
@@ -279,10 +279,10 @@
 | 4 | **不支持字符串拼接 ~** | `{% set t = a ~ " \| " ~ b %}` | 直接输出 `{{ a }} \| {{ b }}` |
 | 5 | **长度用 \|length filter** | `{% if tags.length > 0 %}` | `{% if tags\|length > 0 %}` |
 | 6 | **没有 is defined 测试** | `{% if x is defined %}` | `{% if x %}` |
-| 7 | **否定包含的语序不同** | `{% if 'a' not in b %}` | `{% if not "a" in b %}` |
+| 7 | **否定包含必须加括号** | `{% if 'a' not in b %}` / `{% if not "a" in b %}` | `{% if not ("a" in b) %}` |
 | 8 | **date filter 要求 time.Time；而 post.date 是字符串** | `{{ post.date\|date:"2006-01-02" }}` | `{{ post.dateFormat }}` / `{{ post.date\|relative }}` / `{{ post.date }}` |
 | 9 | **不支持 macro / call** | `{% macro icon(name) %}...{% endmacro %}` | 用 `{% include "partials/icon.html" %}` 代替 |
-| 10 | **标签内不可换行** | 见下方详细示例 | 所有 `{% %}` 和 `{{ }}` 保持单行 |
+| 10 | **标签跨行可以用，但建议单行** | — | 所有 `{% %}` 和 `{{ }}` 尽量单行 |
 | 11 | **include 路径始终相对于 templates/ 根** | `{% include "header.html" %}` | `{% include "partials/header.html" %}` |
 | 12 | **循环变量必须显式命名** | `{% for None in posts %}` | `{% for post in posts %}` |
 | 13 | **`not` 紧邻绑定，不等判断必须用 `!=`** | `{% if not menu.link == "/" %}` | `{% if menu.link != "/" %}` |
@@ -379,12 +379,17 @@ Pongo2 没有 `is defined` / `is undefined` 测试。直接使用变量名做真
 #### 差异 7：否定包含
 
 ```jinja2
-{# ❌ 错误 —— 标准 Python/Jinja2 语法 #}
+{# ❌ 解析失败 —— 标准 Python/Jinja2 语法，Pongo2 报 If-condition is malformed #}
 {% if "about" not in post.link %}
 
-{# ✅ 正确 —— Pongo2 要求 not 前置 #}
+{# ❌ 静默失效 —— 解析为 (not "about") in post.link，恒为假，不报错 #}
 {% if not "about" in post.link %}
+
+{# ✅ 正确 —— 加括号 #}
+{% if not ("about" in post.link) %}
 ```
+
+> 已在 Gridea Pro v1.4.0 的真实引擎里验证：`not "about" in "/post/hello/"` 得到假，`not ("about" in "/post/hello/")` 得到真。Gridea Pro 自带的 amore-jinja2 曾因为这个写法，文章页的上一篇/下一篇和标签整块消失。`validate_syntax.py` 会把不加括号的写法报为错误。
 
 #### 差异 8：date filter 与 Go 时间格式
 
@@ -453,21 +458,20 @@ Pongo2 不支持 `{% macro %}` 和 `{% call %}`。使用 `{% include %}` 配合�
 {% endfor %}
 ```
 
-#### 差异 10：标签内不可换行
+#### 差异 10：标签跨行可以用，但建议单行
 
-Pongo2 的词法解析器不允许在 `{% %}` 和 `{{ }}` 标签内部包含换行符。
+Pongo2 本身的词法解析器不允许在 `{% %}`、`{{ }}`、`{# #}` 标签内部换行（直接用 Pongo2 会报 `Newline not allowed within tag`）。Gridea Pro 内置了 SanitizingLoader（`backend/internal/render/jinja2_loader.go`，v1.0 起就有），会在解析前把标签内的换行替换成空格，所以在 Gridea Pro 里跨行标签能正常渲染。写在一行只是为了好读，不是硬性要求，`validate_syntax.py` 也不再为此报警告。
 
 ```jinja2
-{# ❌ 错误 —— 标签内换行 #}
+{# 能用 #}
 {% if post.title
-   and post.date
-   and post.content %}
+   and post.date %}
 
-{# ✅ 正确 —— 保持单行 #}
-{% if post.title and post.date and post.content %}
+{# 更好读 #}
+{% if post.title and post.date %}
 ```
 
-> **注意**：Gridea Pro 内置了 SanitizingLoader，会自动清理标签内的换行，但最佳实践仍然是保持单行，避免不必要的问题。
+> **注意**：SanitizingLoader 在清理时还会把标签内相邻的两个空格合成一个，标签里的字符串字面量也会受影响。比如 `{% if x == "a  b" %}` 实际比较的是 `"a b"`。标签里的字符串不要依赖连续空格。
 
 #### 差异 11：Include 路径规则
 
@@ -507,7 +511,7 @@ Pongo2 中一元 `not` 优先绑定紧邻的操作数：`not x == y` 被解析�
 {% for menu in menus %}{% if menu.link != "/" %}<a href="{{ menu.link }}">{{ menu.name }}</a>{% endif %}{% endfor %}
 ```
 
-> 注意与差异 7 区分：否定**包含**仍然写 `not "a" in b`（这里 `not` 作用于整个 `in` 表达式，是 Pongo2 认可的形式）；只有与 `==` 组合时才会踩优先级坑。
+> 差异 7 是同一个优先级问题：`not "a" in b` 也会先算 `not "a"`，否定包含要写成 `not ("a" in b)`。
 
 #### 差异 14：loop.* 自动映射与 loop.length 例外
 
@@ -531,20 +535,17 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 {{ content|truncatechars:200 }}
 ```
 
-#### 2. 在标签内换行
+#### 2. 否定包含写成 `x not in y`
 
 ```jinja2
-{# ❌ 致命 —— 词法解析失败 #}
-{{
-  post.title
-}}
-{% if condition1
-   and condition2 %}
+{# ❌ 致命 —— 解析失败：If-condition is malformed #}
+{% if "about" not in post.link %}
 
-{# ✅ 修复 —— 单行书写 #}
-{{ post.title }}
-{% if condition1 and condition2 %}
+{# ✅ 修复 —— not 放前面，整个 in 表达式加括号 #}
+{% if not ("about" in post.link) %}
 ```
+
+> 以前这里写的是“标签内换行会解析失败”。在 Gridea Pro 里，SanitizingLoader 会在解析前把标签内的换行换成空格，跨行标签能正常渲染，见差异 10。
 
 #### 3. 使用了 macro / call
 
@@ -659,14 +660,17 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 {% if a or b %}
 ```
 
-#### 11. 使用 not in 而非 not x in y
+#### 11. 否定包含没加括号
 
 ```jinja2
-{# ❌ 问题 —— Pongo2 不识别 not in 复合运算符 #}
+{# ❌ 解析失败 —— Pongo2 不识别 not in 复合运算符 #}
 {% if "draft" not in post.status %}
 
-{# ✅ 修复 #}
+{# ❌ 静默失效 —— 解析为 (not "draft") in post.status，恒为假 #}
 {% if not "draft" in post.status %}
+
+{# ✅ 修复 #}
+{% if not ("draft" in post.status) %}
 ```
 
 #### 12. 使用 is defined 而非直接判断
@@ -1131,7 +1135,7 @@ body {
 | `truncate(100)` | `truncatechars:100` | 截断 filter 参数 |
 | `a ? b : c` | `{% if a %}b{% else %}c{% endif %}` | 三元表达式 |
 | `typeof x !== 'undefined'` | `{% if x %}` | 存在性检查 |
-| `x not in y` | `not x in y` | 否定包含 |
+| `x not in y` | `not (x in y)` | 否定包含（括号不能省） |
 | `arr.forEach(function(item){...})` | `{% for item in arr %}...{% endfor %}` | 遍历 |
 | `for(var i=0; i<n; i++)` | `{% for i in range(n) %}` | 计数循环（Pongo2 需验证支持） |
 | `str1 + ' ' + str2` | `{{ str1 }} {{ str2 }}` | 字符串拼接 |
@@ -1148,10 +1152,10 @@ body {
 6. **修改 filter 参数**：`filter(arg)` → `filter:arg`
 7. **消除三元表达式**：`a ? b : c` → `{% if a %}b{% else %}c{% endif %}`
 8. **消除 typeof 检查**：`typeof x !== 'undefined'` → `{% if x %}`
-9. **修改 not in**：`'a' not in b` → `not "a" in b`
+9. **修改 not in**：`'a' not in b` → `not ("a" in b)`
 10. **检查 date 使用**：确认输入类型，字符串直接输出
 11. **消除 macro**：转为 include 组件
-12. **检查换行**：确保所有 `{% %}` 和 `{{ }}` 内容在同一行
+12. **检查否定包含**：`not "a" in b` 改成 `not ("a" in b)`
 13. **逐页测试**：首页 → 文章页 → 归档页 → 标签页 → 自定义页
 
 ---
@@ -1294,7 +1298,7 @@ body {
    - 检查 `{% extends %}` 是否是第一个标签
    - 检查所有 `{% include %}` 路径是否正确（相对于 templates/ 根）
    - 检查是否使用了 `{% macro %}`
-   - 检查 `{% %}` 或 `{{ }}` 内是否有换行
+   - 检查是否写了 `x not in y`（要写成 `not (x in y)`）
 
 2. **模板语法错误提示**
    - 检查 filter 参数是否用了括号而非冒号
@@ -1307,7 +1311,7 @@ body {
    - HTML 被转义显示 → 缺少 `|safe`
    - 日期显示为空或报错 → 对字符串使用了 `|date` filter
    - 条件判断失效 → `.length` 应改为 `|length`
-   - "not in" 判断不生效 → 应改为 `not x in y`
+   - 否定包含判断不生效 → 应改为 `not (x in y)`，括号不能省
 
 4. **通用调试技巧**
    - 逐步注释模板代码，二分法定位错误位置

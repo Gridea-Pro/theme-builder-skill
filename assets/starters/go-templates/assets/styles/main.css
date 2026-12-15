@@ -115,6 +115,57 @@ img {
     margin: 0 auto;
 }
 
+/* --- 二级菜单（menu.children） ---
+   悬停或键盘聚焦（:focus-within）时展开。触屏设备上点父菜单会直接跳转，
+   子菜单不好点到；需要支持手机的主题请自己加点击展开的逻辑。 */
+.nav-item {
+    position: relative;
+}
+
+.nav-sub {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 20;
+    min-width: 8rem;
+    padding: 0.5rem 0;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+}
+
+.nav-item:hover .nav-sub,
+.nav-item:focus-within .nav-sub {
+    display: block;
+}
+
+.nav-sub .nav-link {
+    display: block;
+    padding: 0.25rem 1rem;
+    white-space: nowrap;
+}
+
+.footer-slogan {
+    margin-bottom: 0.5rem;
+    color: var(--color-text);
+}
+
+.footer-social {
+    display: flex;
+    justify-content: center;
+    gap: 1rem;
+    margin-top: 0.5rem;
+}
+
+.footer-social a {
+    color: var(--color-text-secondary);
+}
+
+.footer-social a:hover {
+    color: var(--color-primary);
+}
+
 /* --- Page Titles --- */
 .page-title {
     font-size: 1.75rem;
@@ -430,6 +481,18 @@ img {
     font-size: 1.25rem;
     color: var(--color-text-secondary);
     margin-bottom: 2rem;
+}
+
+/* --- 深色模式：主题设置里打开 enableDarkMode 后，<html> 带 dark-mode-auto，跟随系统 --- */
+@media (prefers-color-scheme: dark) {
+    html.dark-mode-auto {
+        --color-text: #e5e7eb;
+        --color-text-secondary: #9ca3af;
+        --color-bg: #111827;
+        --color-bg-secondary: #1f2937;
+        --color-border: #374151;
+        color-scheme: dark;
+    }
 }
 
 /* --- Responsive --- */

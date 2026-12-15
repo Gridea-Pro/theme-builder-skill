@@ -6,7 +6,18 @@
         </a>
         <nav class="site-nav">
             <% (menus || []).forEach(function (menu) { %>
+            <% if (menu.children && menu.children.length) { %>
+            <div class="nav-item">
+                <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+                <div class="nav-sub">
+                    <% menu.children.forEach(function (child) { %>
+                    <a class="nav-link" href="<%= child.link %>"<% if (child.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= child.name %></a>
+                    <% }) %>
+                </div>
+            </div>
+            <% } else { %>
             <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+            <% } %>
             <% }) %>
         </nav>
     </div>

@@ -1,8 +1,16 @@
 <footer class="site-footer">
     <div class="footer-inner">
+        {% if theme_config.footerSlogan %}<p class="footer-slogan">{{ theme_config.footerSlogan }}</p>{% endif %}
         <p class="footer-copyright">&copy; {{ now|date:"2006" }} {{ theme_config.siteName }}</p>
         {% if theme_config.footerInfo %}
         <p class="footer-info">{{ theme_config.footerInfo|safe }}</p>
         {% endif %}
+        {% if theme_config.socialGithub or theme_config.socialTwitter %}
+        <p class="footer-social">
+            {% if theme_config.socialGithub %}<a href="{{ theme_config.socialGithub }}" target="_blank" rel="noopener">GitHub</a>{% endif %}
+            {% if theme_config.socialTwitter %}<a href="{{ theme_config.socialTwitter }}" target="_blank" rel="noopener">Twitter</a>{% endif %}
+        </p>
+        {% endif %}
     </div>
 </footer>
+{% if theme_config.customJS %}<script>{{ theme_config.customJS|safe }}</script>{% endif %}
