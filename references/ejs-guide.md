@@ -91,7 +91,7 @@ Gridea Pro 的 EJS 渲染器把 `TemplateData` 先 `json.Marshal` 再交给 EJS�
 | `themeConfig` | Object | 内置站点设置：`siteName`、`siteDescription`、`domain`、`footerInfo`（HTML）、`language`、`dateFormat`、`showFeatureImage`、`postPageSize`、各类路径等 |
 | `site.customConfig` | Object | 主题 config.json 里 customConfig 的值，外加 `avatar`、`links`（友链）等站点数据 |
 | `site.utils.now` | Number | 渲染时刻的 **Unix 秒数**；要用 Date 得 `new Date(site.utils.now * 1000)` |
-| `siteTitle` | String | 引擎拼好的页面标题（如「文章标题 \| 站点名」） |
+| `siteTitle` | String | 引擎拼好的页面标题（「文章标题 \| 站点名」），**只在文章页、标签页、分类页有值**，其余页面是空字符串 |
 | `menus` | Array | 导航菜单：`name`、`link`、`openType`（`Internal` / `External`）、`children` |
 | `posts` | Array | 文章列表（字段同 `post`） |
 | `post` | Object | 当前文章：`title`、`content`、`abstract`、`description`、`date`、`dateFormat`、`link`、`tags`、`categories`、`feature`、`isTop`、`stats`、`toc`、`prevPost`、`nextPost`、`relatedPosts` |
@@ -105,8 +105,10 @@ Gridea Pro 的 EJS 渲染器把 `TemplateData` 先 `json.Marshal` 再交给 EJS�
 
 > ❌ `config`、`theme_config`、`links`、`now` 在 EJS 里都是 **undefined**，访问它们的属性会直接抛 `ReferenceError` / `TypeError`。
 >
-> 🔴 Go 的空切片序列化后是 **`null`** 而不是 `[]`：`archives.forEach` 在没有文章时会报
-> `Cannot read property 'forEach' of undefined or null`。循环数组一律写成 `(xxx || []).forEach(...)`。
+> 🔴 引擎会把 `posts`、`tags`、`categories`、`memos`、`menus` 和文章的 `tags` / `categories` 补成 `[]`，
+> 但 `archives`、`themePages`、`post.relatedPosts`、菜单的 `children` 在没有数据时是 **`null`**：
+> `archives.forEach` 在没有文章时会报 `Cannot read property 'forEach' of undefined or null`。
+> 循环数组一律写成 `(xxx || []).forEach(...)`，不用记哪些会补。
 
 ### 1.3 条件判断
 

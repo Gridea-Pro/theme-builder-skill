@@ -1,6 +1,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="/favicon.ico">
+<% if (themeConfig.feedEnabled) { %><link rel="alternate" type="application/rss+xml" title="<%= themeConfig.siteName %>" href="/feed.xml"><% } %>
 <link rel="stylesheet" href="/styles/main.css">
 <style>:root { --color-primary: <%= site.customConfig.primaryColor || '#2563eb' %>; }</style>
 <% if (site.customConfig.customCSS) { %><style><%- site.customConfig.customCSS %></style><% } %>

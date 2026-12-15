@@ -14,7 +14,10 @@ Gridea Pro 主题渲染测试
 两种模式:
   - 默认：Jinja2 主题用 Python Jinja2 模拟渲染；Go / EJS 主题只做结构检查。
   - --gridea-pro：调用 Gridea Pro 源码里的真实模板渲染器（需要本机装有 Go），
-    三种引擎都完整渲染，结果和应用里一致。
+    三种引擎都完整渲染模板。只测模板渲染，不走引擎的 HTML 后处理，
+    所以 SEO 注入、pages/ 的 description 接管不在测试范围内。
+    运行时会在 <源码>/backend/cmd/ 下临时建一个目录，结束后删除。
+    这个模式还会检查文章页的上一篇 / 下一篇链接有没有输出。
 
 依赖:
   pip install jinja2（默认模式）；Go 1.26+ 和 Gridea Pro 源码（--gridea-pro 模式）
@@ -76,7 +79,7 @@ def load_mock_data(mock_data_path, theme_dir):
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 print(f"  {_C['G']}✅{_C['0']} 加载 mock 数据: {path}")
-                return data
+                return data, path
             except json.JSONDecodeError as e:
                 print(f"  {_C['R']}❌{_C['0']} mock 数据 JSON 解析失败 ({path}): {e}")
                 sys.exit(1)
@@ -89,6 +92,33 @@ def load_mock_data(mock_data_path, theme_dir):
 # ---------------------------------------------------------------------------
 # Engine detection
 # ---------------------------------------------------------------------------
+
+def guess_engine_from_files(theme_dir):
+    """按 render/factory.go 的规则，从 templates/ 根目录的文件猜引擎。"""
+    templates_dir = os.path.join(theme_dir, "templates")
+    try:
+        names = [n for n in os.listdir(templates_dir) if os.path.isfile(os.path.join(templates_dir, n))]
+    except OSError:
+        return "ejs"
+    exts = {os.path.splitext(n)[1].lower() for n in names}
+    if ".ejs" in exts:
+        return "ejs"
+    if ".jinja2" in exts or ".j2" in exts:
+        return "jinja2"
+    if ".gohtml" in exts:
+        return "go"
+    htmls = [n for n in names if n.lower().endswith(".html")]
+    if htmls:
+        for n in htmls:
+            try:
+                with open(os.path.join(templates_dir, n), "r", encoding="utf-8", errors="ignore") as f:
+                    if re.search(r"\{%.*?%\}", f.read(), re.S):
+                        return "jinja2"
+            except OSError:
+                pass
+        return "go"
+    return "ejs"
+
 
 def detect_engine(theme_dir):
     """Read config.json and return engine type."""
@@ -103,12 +133,16 @@ def detect_engine(theme_dir):
         print(f"  {_C['R']}❌{_C['0']} config.json 解析失败: {e}")
         sys.exit(1)
 
-    raw = str(config.get("engine") or config.get("templateEngine") or "").lower()
+    raw = str(config.get("engine") or config.get("templateEngine") or "").strip().lower()
     aliases = {"go": "go", "gotemplate": "go", "gotemplates": "go", "ejs": "ejs",
                "jinja2": "jinja2", "jinja": "jinja2", "j2": "jinja2"}
+    if not raw:
+        engine = guess_engine_from_files(theme_dir)
+        print(f"  {_C['Y']}⚠️{_C['0']}  config.json 没有写 engine，按模板文件推断为 {engine}（和 Gridea Pro 的规则一致）。建议显式写上 engine")
+        return engine
     engine = aliases.get(raw)
     if engine is None:
-        print(f"  {_C['R']}❌{_C['0']} config.json 中 engine 值无效或缺失: '{raw}'（应为 jinja2 / go / ejs）")
+        print(f"  {_C['R']}❌{_C['0']} config.json 中 engine 值无效: '{raw}'（应为 jinja2 / go / ejs）")
         sys.exit(1)
     return engine
 
@@ -632,6 +666,26 @@ def _is_page_template(rel_name):
 HARNESS_TEMPLATE = os.path.join(SCRIPT_DIR, "engine_harness.go.tmpl")
 
 
+def check_post_nav(results, mock_data):
+    """文章页用的是第一篇文章：它的上一篇 / 下一篇链接应该出现在输出里。
+
+    只看报错拦不住“导航整块消失”这类静默错误（比如 Go 里用 or 判断 nil 指针）。
+    """
+    item = results.get("post")
+    posts = (mock_data or {}).get("posts") or []
+    if not item or item["status"] == "FAIL" or not posts or not item.get("output_file"):
+        return
+    with open(item["output_file"], "r", encoding="utf-8") as f:
+        html = f.read()
+    for key, label in (("prevPost", "上一篇"), ("nextPost", "下一篇")):
+        link = (posts[0].get(key) or {}).get("link")
+        # 同一链接也可能出现在推荐阅读里，所以按出现次数判断
+        in_related = sum(1 for r in (posts[0].get("relatedPosts") or []) if r.get("link") == link)
+        if link and html.count(f'href="{link}"') <= in_related:
+            item["warnings"].append(f"文章页没有输出{label}链接 {link}（检查上下篇导航的判断条件）")
+            item["status"] = "WARN"
+
+
 def render_with_engine(theme_dir, mock_path, output_dir, gridea_pro_dir):
     """把 engine_harness.go.tmpl 临时放进 Gridea Pro 源码，用真实渲染器渲染全部页面。"""
     gridea_pro_dir = os.path.abspath(os.path.expanduser(gridea_pro_dir))
@@ -652,6 +706,9 @@ def render_with_engine(theme_dir, mock_path, output_dir, gridea_pro_dir):
             ["go", "run", rel_pkg, theme_dir, os.path.abspath(mock_path), os.path.abspath(output_dir)],
             cwd=gridea_pro_dir, capture_output=True, text=True, timeout=900,
         )
+    except subprocess.TimeoutExpired:
+        print(f"  {_C['R']}❌{_C['0']} 真实引擎渲染超过 15 分钟没有结束，已停止。第一次运行要编译 Gridea Pro，可以先在源码目录跑一次 go build ./... 再试")
+        sys.exit(1)
     finally:
         shutil.rmtree(harness_dir, ignore_errors=True)
 
@@ -839,7 +896,9 @@ def main():
     parser.add_argument(
         "--gridea-pro",
         default=None,
-        help="Gridea Pro 源码目录；指定后用真实模板渲染器渲染（需要 Go）",
+        help="Gridea Pro 源码目录；指定后用真实模板渲染器渲染（需要 Go）。"
+             "运行时会在 <源码>/backend/cmd/ 下临时建一个 themetest<进程号> 目录，结束后删除；"
+             "进程被强行终止时可能残留，手动删掉即可",
     )
 
     args = parser.parse_args()
@@ -859,8 +918,7 @@ def main():
     print(f"{'─' * 40}")
 
     # Load mock data
-    mock_data = load_mock_data(args.mock_data, theme_dir)
-    mock_path = args.mock_data or BUNDLED_MOCK_PATH
+    mock_data, mock_path = load_mock_data(args.mock_data, theme_dir)
 
     # Detect engine
     engine = detect_engine(theme_dir)
@@ -884,6 +942,7 @@ def main():
 
     if args.gridea_pro:
         results = render_with_engine(theme_dir, mock_path, output_dir, args.gridea_pro)
+        check_post_nav(results, mock_data)
     else:
         renderer = renderers[engine]
         results = renderer(theme_dir, templates, mock_data, output_dir)

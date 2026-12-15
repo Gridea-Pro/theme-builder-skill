@@ -20,7 +20,9 @@
 
 ## 1. 引擎自动注入了什么
 
-全部按用户在 Gridea Pro「SEO 设置」里的开关注入，主题不需要也不应该提供同类配置项。
+除 description 外，全部按用户在 Gridea Pro「SEO 设置」里的开关注入，主题不需要也不应该提供同类配置项。description 没有开关，只要算出来的内容不为空就注入。
+
+所有注入都插在 `</head>` 前；页面没有 `</head>` 时什么都不注入。
 
 | 内容 | 说明 |
 |------|------|
@@ -64,7 +66,7 @@
 {{ if .ThemeConfig.FeedEnabled }}<link rel="alternate" type="application/rss+xml" title="{{ .ThemeConfig.SiteName }}" href="/feed.xml">{{ end }}
 <link rel="stylesheet" href="/styles/main.css">
 {{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}
-<title>{{ .SiteTitle }}</title>
+<title>{{ if .SiteTitle }}{{ .SiteTitle }}{{ else }}{{ .ThemeConfig.SiteName }}{{ end }}</title>
 ```
 
 ### EJS
@@ -76,12 +78,12 @@
 <% if (themeConfig.feedEnabled) { %><link rel="alternate" type="application/rss+xml" title="<%= themeConfig.siteName %>" href="/feed.xml"><% } %>
 <link rel="stylesheet" href="/styles/main.css">
 <% if (site.customConfig.customCSS) { %><style><%- site.customConfig.customCSS %></style><% } %>
-<title><%= siteTitle %></title>
+<title><%= siteTitle || themeConfig.siteName %></title>
 ```
 
 - favicon：用户在 Gridea Pro 里设置的 favicon 会复制到站点根目录，固定写 `/favicon.ico`
 - `<meta charset>` 放在 `<title>` 前面，浏览器才能正确解码中文标题
-- 脚手架生成的 `head` 组件就是上面的写法
+- 脚手架生成的 `head` 组件就是上面的写法（RSS 链接也在里面），只是 `<title>` 放在了每个页面里，按页面拼好
 
 ---
 
@@ -90,8 +92,12 @@
 | 引擎 | 写法 |
 |------|------|
 | Jinja2 | 没有现成变量，在各页面的 `{% block title %}` 里拼：`{{ post.title }} \| {{ config.siteName }}` |
-| Go | `.SiteTitle`：引擎拼好的标题（文章页「标题 \| 站点名」，标签页、分类页同理） |
+| Go | `.SiteTitle`：引擎拼好的标题，**只在文章页、标签页、分类页有值**（「标题 \| 站点名」），其余页面是空字符串，要写兜底 |
 | EJS | `siteTitle`：同上 |
+
+脚手架没有用 `.SiteTitle` / `siteTitle`，而是每个页面自己拼标题，三种引擎写法一致。
+
+如果用户在 SEO 设置里填了「首页标题」，引擎会替换首页**第一页**的第一个 `<title>`；首页分页（`/page/2/`）和其他页面保留主题自己的标题。
 
 Open Graph 的标题由引擎单独生成，不读 `<title>`。
 
@@ -112,6 +118,8 @@ Open Graph 的标题由引擎单独生成，不读 `<title>`。
 ```
 
 引擎会把它的内容当作本页描述统一注入，并删掉原标签，所以页面里最终仍然只有一份。`validate_syntax.py` 对 `pages/` 下的 description 不报警告。
+
+引擎只认这一种写法：`name` 在前、`content` 在后、都用双引号。写成 `content="…" name="description"` 或单引号时不会被识别，页面里就会有两份 description。
 
 ---
 

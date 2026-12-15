@@ -42,7 +42,7 @@ description: >
 mock 测试**不检查输出内容**（渲染成功 ≠ 内容正确：`not x == y` 恒 false、`group.year` 小写取空这类错误都是静默的）。若本机装有 Gridea Pro（数据目录 `~/Documents/Gridea Pro/`）：
 
 1. 把主题复制到 `~/Documents/Gridea Pro/themes/<name>/`，切换站点主题并渲染（可用 gridea-pro MCP 的 `render_site`）
-2. 检查 `output/` 内**无** `fallback-banner`（黄色降级视图 = 某模板渲染抛错）
+2. 检查 `output/` 内**无** `fallback-banner`（黄色降级视图 = `index` / `post` 模板渲染抛错），并确认归档、标签、分类等页面的输出文件都在（这些页面出错时引擎直接跳过、只给警告）
 3. 抽查关键页面输出：列表非空、循环体有内容、条件块按预期出现
 
 注意：Gridea Pro 对主题 config.json 有**进程级缓存**——安装后再修改 customConfig 声明，必须重启应用才生效（开发期绕法：把主题目录复制成新名字）。

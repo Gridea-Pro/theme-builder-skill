@@ -88,7 +88,7 @@ themes/my-theme/
 |--------|------|------|--------|
 | `index` | `/`、`/page/2/` … | `posts`、`pagination` | **必需** |
 | `post` | `/post/<fileName>/`（路径可配置） | `post` | **必需** |
-| `blog` | `/blog/`（分页） | `posts`、`pagination` | 跳过 |
+| `blog` | `/<postPath>/`（默认 `/post/`，分页 `/post/page/N/`） | `posts`、`pagination` | 跳过 |
 | `archives` | `/archives/`（分页） | `posts`、`archives`、`pagination` | 跳过 |
 | `tags` | `/tags/` | `tags` | 跳过 |
 | `tag` | `/tag/<slug>/`（分页） | `posts`、`tag`、`pagination` | 跳过 |
@@ -143,7 +143,7 @@ Go 主题把组件放在 `partials/` 里，引擎不会加载，页面里的 `{{
    - Jinja2：数据转成 map，并提供 `config` / `site` / `theme_config` / `links` / `now` 等别名
    - EJS：数据转成 JSON，变量名是 camelCase 键（`themeConfig`、`site.customConfig`）
    - Go：结构体原样传入（`.ThemeConfig`、`.Site.CustomConfig`）
-4. **渲染页面**：按上表逐页渲染；某个模板报错时，该页写入带黄色横幅的降级页面（`fallback-banner`），其余页面照常生成
+4. **渲染页面**：按上表逐页渲染。`index` 或 `post` 模板报错时，该页写入带黄色横幅的降级页面（`fallback-banner`）；其余页面报错时**直接不生成**，只在应用里给一条渲染警告。别的页面照常生成
 5. **后处理**：在 `</head>` 前注入 meta description、canonical、Open Graph、Twitter Card、JSON-LD、统计代码、站长验证（按 SEO 设置开关），见 `seo-and-meta.md`
 6. **复制静态资源**：把主题 `assets/` 的内容复制到站点根目录，再复制用户的 favicon、图片等
 7. **生成附加文件**：`/api/search.json`、RSS / Atom、sitemap、robots.txt、PWA manifest、llms.txt 等
@@ -198,7 +198,8 @@ Gridea Pro 按主题名缓存 config.json 的 schema（`theme_config_service` �
 
 ### 渲染失败的识别与内容级验证
 
-- 某个模板渲染抛错时，引擎会写入**降级视图**兜底页：页面顶部有黄色横幅（HTML 中可 grep `fallback-banner`）。验证命令：`grep -rl fallback-banner output/ --include="*.html"`，命中即有模板报错
+- `index` / `post` 模板渲染抛错时，引擎会写入**降级视图**兜底页：页面顶部有黄色横幅（HTML 中可 grep `fallback-banner`）。验证命令：`grep -rl fallback-banner output/ --include="*.html"`，命中即有模板报错
+- 其余页面（blog、archives、tags、tag、categories、category、links、memos、404、`pages/*`）抛错时**不会**写降级页，而是跳过这一页并在应用里给警告。所以还要检查这些页面的输出文件是否存在，例如 `ls output/archives/index.html output/tags/index.html`
 - **渲染成功 ≠ 内容正确**：Pongo2 对未定义变量、错误的键大小写（如 `group.year` vs `group.Year`）、`not x == y` 这类表达式都**静默输出空**。发布前务必抽查输出 HTML：列表是否非空、条件块是否按预期出现
 - 主题默认配置与用户配置的合并：渲染时 `theme_config` = 主题 config.json 默认值 + 用户已保存值（用户优先）。模板仍应对关键项做 `|default:` 兜底，防御用户配置残缺的场景
 

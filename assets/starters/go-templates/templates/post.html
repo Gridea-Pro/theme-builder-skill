@@ -33,7 +33,9 @@
             <div class="post-content">{{ .Content }}</div>
         </article>
 
-        {{ if or .PrevPost .NextPost }}
+        {{/* PrevPost / NextPost 是指针，不能用 or 判断（Gridea Pro 的 or 把 nil 指针当成有值） */}}
+        {{ $nav := false }}{{ if .PrevPost }}{{ $nav = true }}{{ end }}{{ if .NextPost }}{{ $nav = true }}{{ end }}
+        {{ if $nav }}
         <nav class="post-nav">
             {{ with .PrevPost }}<a class="post-nav-prev" href="{{ .Link }}">← {{ .Title }}</a>{{ end }}
             {{ with .NextPost }}<a class="post-nav-next" href="{{ .Link }}">{{ .Title }} →</a>{{ end }}

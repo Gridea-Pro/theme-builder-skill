@@ -65,7 +65,10 @@ func visible(posts []tpl.PostView) []tpl.PostView {
 	return out
 }
 
-func archives(posts []tpl.PostView) []tpl.ArchiveYearView {
+// archives 和引擎一样先按日期降序（sortPostsByDateDesc），再按年分组
+func archives(in []tpl.PostView) []tpl.ArchiveYearView {
+	posts := append([]tpl.PostView(nil), in...)
+	sort.SliceStable(posts, func(i, j int) bool { return posts[i].Date.After(posts[j].Date) })
 	groups := map[int][]tpl.PostView{}
 	for _, p := range posts {
 		groups[p.Date.Year()] = append(groups[p.Date.Year()], p)
@@ -82,11 +85,13 @@ func archives(posts []tpl.PostView) []tpl.ArchiveYearView {
 	return out
 }
 
-// pageData 按页面组装数据，尽量贴近 page_renderer.go 的做法
+// pageData 按页面组装数据，尽量贴近 page_renderer.go 的做法。
+// 只测模板渲染，不走 HtmlPostProcessor，所以 SEO 注入和 pages/ 的 description 接管不在测试范围内。
 func pageData(base *tpl.TemplateData, page string) *tpl.TemplateData {
 	d := *base
 	site := d.ThemeConfig.SiteName
-	d.SiteTitle = site
+	// 引擎只在文章页、标签页、分类页设置 SiteTitle，其余页面是空字符串
+	d.SiteTitle = ""
 	switch page {
 	case "index", "blog":
 		d.Posts = visible(base.Posts)

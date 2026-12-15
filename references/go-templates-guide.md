@@ -56,7 +56,7 @@ Gridea Pro 中 `.Post.Content` 已被标记为 `template.HTML` 类型，不会�
 | `.Site.CustomConfig.avatar` | 头像（站点头像存在 customConfig 里） |
 | `.Site.CustomConfig.<name>` | 主题自定义配置（map，点号和 `index` 都能访问） |
 | `.Site.Utils.Now` | 渲染时刻的 Unix 秒数（int64） |
-| `.SiteTitle` | 引擎拼好的页面标题（如「文章标题 \| 站点名」） |
+| `.SiteTitle` | 引擎拼好的页面标题（「文章标题 \| 站点名」），**只在文章页、标签页、分类页有值**，其余页面是空字符串 |
 | `.Posts` | 文章列表 |
 | `.Post` | 当前文章（文章页） |
 | `.Tags` / `.Categories` | 所有标签 / 所有分类 |
@@ -104,18 +104,18 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 {{ end }}
 
 {{/* if - else if - else */}}
-{{ if eq .Post.Status "published" }}
-  <span class="badge">已发布</span>
-{{ else if eq .Post.Status "draft" }}
-  <span class="badge badge-gray">草稿</span>
+{{ if .Post.IsTop }}
+  <span class="badge">置顶</span>
+{{ else if .Post.Categories }}
+  <span class="badge badge-gray">{{ (index .Post.Categories 0).Name }}</span>
 {{ else }}
-  <span class="badge badge-yellow">未知状态</span>
+  <span class="badge badge-yellow">未分类</span>
 {{ end }}
 
 {{/* 比较运算符都是函数 */}}
 {{ if gt (len .Posts) 0 }}有文章{{ end }}
 {{ if ne .Tag.Name "" }}标签非空{{ end }}
-{{ if le .Post.WordCount 100 }}短文{{ end }}
+{{ if le .Post.Stats.Words 100 }}短文{{ end }}
 ```
 
 ### 1.4 Range（循环）
@@ -372,37 +372,40 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 
 #### 2. nil 值访问导致 panic
 
-访问 nil 对象的属性会直接导致模板 panic 崩溃。对任何可能为空的变量都要先做判断。
+访问 nil 指针的字段会让模板报错。`.Post` 是结构体值，不会是 nil；真正可能为 nil 的是指针字段，例如 `.Post.PrevPost` / `.Post.NextPost`（最新、最旧的一篇各缺一个方向）。
 
 ```go-template
-{{/* ❌ 危险：如果 .Post 为 nil，访问 .Post.Feature 会 panic */}}
-<img src="{{ .Post.Feature }}">
+{{/* ❌ 危险：最新一篇没有 PrevPost，访问 .Title 会报 nil pointer evaluating */}}
+<a href="{{ .Post.PrevPost.Link }}">{{ .Post.PrevPost.Title }}</a>
 
-{{/* ✅ 安全：先判断再访问 */}}
-{{ if .Post }}
-  {{ if .Post.Feature }}
-    <img src="{{ .Post.Feature }}" alt="特色图片">
-  {{ end }}
+{{/* ✅ 安全：用 with 判空，块内的 . 就是 PrevPost */}}
+{{ with .Post.PrevPost }}
+  <a href="{{ .Link }}">{{ .Title }}</a>
 {{ end }}
 ```
 
-#### 3. and/or 不短路求值
+#### 3. `or` 被 Gridea Pro 覆盖，不能用来判断指针
 
-Go Templates 的 `and` 和 `or` 函数**不进行短路求值**。所有参数都会被求值，即使第一个条件已经为假。
+Go 1.18 起内置的 `and` / `or` 会短路，但 Gridea Pro 用自己的 `or` 覆盖了内置版本（`backend/internal/template/funcs.go`）。它是普通函数：参数会**全部求值**，并且用 `v != nil` 判断“有值”。nil 的指针装进 `interface{}` 后不等于 nil，所以 `or` 会把 nil 指针当成有值直接返回，`if` 再把它判为假。
 
 ```go-template
-{{/* ❌ 危险：即使 .Post 是 nil，.Post.Feature 仍然会被求值 → panic */}}
-{{ if and .Post .Post.Feature }}
-  <img src="{{ .Post.Feature }}">
+{{/* ❌ 错误：最新一篇 PrevPost 是 nil、NextPost 有值，
+       or 返回 nil 指针，整块导航都不输出 */}}
+{{ if or .Post.PrevPost .Post.NextPost }}
+  <nav class="post-nav">…</nav>
 {{ end }}
 
-{{/* ✅ 安全：使用嵌套 if */}}
-{{ if .Post }}
-  {{ if .Post.Feature }}
-    <img src="{{ .Post.Feature }}">
-  {{ end }}
+{{/* ✅ 正确：分别用 if 判断（内置 if 能正确识别 nil 指针） */}}
+{{ $nav := false }}{{ if .Post.PrevPost }}{{ $nav = true }}{{ end }}{{ if .Post.NextPost }}{{ $nav = true }}{{ end }}
+{{ if $nav }}
+  <nav class="post-nav">
+    {{ with .Post.PrevPost }}<a href="{{ .Link }}">← {{ .Title }}</a>{{ end }}
+    {{ with .Post.NextPost }}<a href="{{ .Link }}">{{ .Title }} →</a>{{ end }}
+  </nav>
 {{ end }}
 ```
+
+`or` 只适合给字符串取默认值，例如 `{{ or .Post.Feature "/images/cover.jpg" }}`。`and` 没有被覆盖，是会短路的内置版本。
 
 #### 4. 比较运算符是函数，不能用 == / != / < / >
 
@@ -412,12 +415,12 @@ Go Templates 不支持中缀运算符，所有比较必须使用函数形式。
 {{/* ❌ 语法错误：不支持 == 运算符 */}}
 {{ if .Count == 0 }}
 {{ if .Tag.Name != "" }}
-{{ if .Post.WordCount > 500 }}
+{{ if .Post.Stats.Words > 500 }}
 
 {{/* ✅ 正确：使用比较函数 */}}
 {{ if eq .Count 0 }}
 {{ if ne .Tag.Name "" }}
-{{ if gt .Post.WordCount 500 }}
+{{ if gt .Post.Stats.Words 500 }}
 ```
 
 #### 5. template 调用忘记传递上下文
@@ -872,8 +875,8 @@ Go Templates 提供以下内置函数：
 
 | 函数 | 说明 | 示例 |
 |---|---|---|
-| `and` | 逻辑与（不短路） | `{{ if and .A .B }}` |
-| `or` | 逻辑或（不短路） | `{{ if or .A .B }}` |
+| `and` | 逻辑与（Go 1.18 起短路） | `{{ if and .A .B }}` |
+| `or` | 被 Gridea Pro 覆盖，见下表 | |
 | `not` | 逻辑非 | `{{ if not .IsTop }}` |
 | `len` | 长度 | `{{ len .Posts }}` |
 | `index` | 索引访问 | `{{ index .Posts 0 }}` |
@@ -929,7 +932,7 @@ Go 渲染器注册的函数以 `backend/internal/template/funcs.go` 为准，**�
 | `truncate` | `truncate 长度 string` | `{{ truncate 120 .Post.Description }}` |
 | `join` | `join 分隔符 []string` | `{{ join ", " .Memo.Tags }}`（只接受 `[]string`） |
 | `empty` / `notEmpty` | 判断空字符串、空切片 | `{{ if notEmpty .Site.CustomConfig.hero }}` |
-| `or` | 返回第一个非空值（**覆盖了**内置 `or`，参数仍全部求值） | `{{ or .Post.Feature "/images/cover.jpg" }}` |
+| `or` | 返回第一个非空值（**覆盖了**内置 `or`，参数全部求值；nil 指针会被当成有值，**不要用它判断指针**，见第 3 节坑 #3） | `{{ or .Post.Feature "/images/cover.jpg" }}` |
 | `now` | 返回当前 **Unix 秒数（int64）** | 只适合做缓存参数：`main.css?v={{ now }}` |
 | `urlJoin` | `urlJoin 片段...` | `{{ urlJoin "/tag" .Tag.Slug }}` |
 

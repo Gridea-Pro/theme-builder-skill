@@ -25,6 +25,13 @@
   - `theme-architecture.md`、`theme-config-schema.md`、`jinja2-guide.md`、`quality-checklist.md` 同步更新（`engine` 字段、输出路径、`arrayItems` 支持的类型等）。
 - **CI**：Go / EJS 也跑渲染测试；新增 `engine-render` job，拉取 Gridea Pro 源码用真实引擎渲染三种脚手架（含空站点数据）。
 - **`assets/starters/`** 用新脚手架重新生成。
+- **评审后的修正**：
+  - Go 脚手架的上下篇导航不再用 `or` 判断：Gridea Pro 覆盖的 `or` 会把 nil 指针当成有值，最新一篇文章的导航整块消失。`go-templates-guide.md` 写明了这个坑，并改正了 `and` / `or` 的短路说明和用到不存在字段（`.Post.Status`、`.Post.WordCount`）的示例。
+  - `render_test.py --gridea-pro` 会检查文章页的上一篇 / 下一篇链接有没有输出；config.json 没写 `engine` 时按 Gridea Pro 的规则从文件推断，不再直接退出；真实渲染和报告用同一份 mock 数据；超时给出提示。
+  - 测试程序和引擎对齐：归档先按日期排序，`SiteTitle` 只在文章、标签、分类页有值。
+  - 三种脚手架的 head 加上 RSS 的 `<link rel="alternate">`（引擎不注入）。
+  - 文档：博客列表页路径改为 `/<postPath>/`（默认 `/post/`）；降级页只在 `index` / `post` 出错时生成，其余页面出错是直接跳过；`.SiteTitle` / `siteTitle` 只在文章、标签、分类页有值；哪些数组会是 `null`；SEO 首页标题、description 没有开关、`pages/` description 的写法要求。
+  - CI 固定拉取 Gridea Pro v1.4.0。
 
 ### Added
 

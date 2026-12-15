@@ -352,6 +352,7 @@ JINJA2_TEMPLATES["partials/head"] = _d("""\
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
+    {% if theme_config.feedEnabled %}<link rel="alternate" type="application/rss+xml" title="{{ theme_config.siteName }}" href="/feed.xml">{% endif %}
     <link rel="stylesheet" href="/styles/main.css">
     <style>:root { --color-primary: {{ theme_config.primaryColor|default:"#2563eb" }}; }</style>
     {% if theme_config.customCSS %}<style>{{ theme_config.customCSS|safe }}</style>{% endif %}
@@ -494,7 +495,9 @@ GO_TEMPLATES["post"] = _go_page("{{ .Post.Title }} | {{ .ThemeConfig.SiteName }}
         <div class="post-content">{{ .Content }}</div>
     </article>
 
-    {{ if or .PrevPost .NextPost }}
+    {{/* PrevPost / NextPost 是指针，不能用 or 判断（Gridea Pro 的 or 把 nil 指针当成有值） */}}
+    {{ $nav := false }}{{ if .PrevPost }}{{ $nav = true }}{{ end }}{{ if .NextPost }}{{ $nav = true }}{{ end }}
+    {{ if $nav }}
     <nav class="post-nav">
         {{ with .PrevPost }}<a class="post-nav-prev" href="{{ .Link }}">← {{ .Title }}</a>{{ end }}
         {{ with .NextPost }}<a class="post-nav-next" href="{{ .Link }}">{{ .Title }} →</a>{{ end }}
@@ -635,6 +638,7 @@ GO_TEMPLATES["includes/head"] = _d("""\
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
+    {{ if .ThemeConfig.FeedEnabled }}<link rel="alternate" type="application/rss+xml" title="{{ .ThemeConfig.SiteName }}" href="/feed.xml">{{ end }}
     <link rel="stylesheet" href="/styles/main.css">
     <style>:root { --color-primary: {{ with .Site.CustomConfig.primaryColor }}{{ safeCSS . }}{{ else }}#2563eb{{ end }}; }</style>
     {{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}
@@ -922,6 +926,7 @@ EJS_TEMPLATES["includes/head"] = _d("""\
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
+    <% if (themeConfig.feedEnabled) { %><link rel="alternate" type="application/rss+xml" title="<%= themeConfig.siteName %>" href="/feed.xml"><% } %>
     <link rel="stylesheet" href="/styles/main.css">
     <style>:root { --color-primary: <%= site.customConfig.primaryColor || '#2563eb' %>; }</style>
     <% if (site.customConfig.customCSS) { %><style><%- site.customConfig.customCSS %></style><% } %>

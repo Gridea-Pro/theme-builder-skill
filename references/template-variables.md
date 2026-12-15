@@ -86,7 +86,7 @@
 | 自定义配置 | `theme_config.primaryColor` | `.Site.CustomConfig.primaryColor` | `site.customConfig.primaryColor` |
 | 友链 | `links` | `.Site.CustomConfig.links` | `site.customConfig.links` |
 | 当前时间 | `now`（time.Time） | `.Site.Utils.Now`（Unix 秒，int64） | `site.utils.now`（Unix 秒） |
-| 页面标题 | 自己拼 | `.SiteTitle` | `siteTitle` |
+| 页面标题 | 自己拼 | 自己拼（`.SiteTitle` 只在文章、标签、分类页有值） | 自己拼（`siteTitle` 同左） |
 | 文章列表 / 当前文章 | `posts` / `post` | `.Posts` / `.Post` | `posts` / `post` |
 | 当前标签 / 分类 | `current_tag` / `current_category` | `.Tag` / `.Category` | `tag` / `category` |
 | 全部分类 | `categories` | `.Categories` | `categories` |
@@ -94,7 +94,7 @@
 | 文章字段 | `post.dateFormat` | `.Post.DateFormat` | `post.dateFormat` |
 
 - **Go** 拿到的是结构体：字段用 PascalCase，访问不存在的字段（`.Config`、`.Now`、`.Links`、`.ThemeConfig.primaryColor`）**直接报错**；只有 `.Site.CustomConfig` 是 map，键名按 config.json 原样写
-- **EJS** 拿到的是 JSON：键名是 camelCase，`config`、`theme_config`、`links`、`now` 都是 undefined；Go 的空切片会变成 **`null`**，循环前要写 `(posts || []).forEach(...)`
+- **EJS** 拿到的是 JSON：键名是 camelCase，`config`、`theme_config`、`links`、`now` 都是 undefined；`posts`、`tags`、`categories`、`memos`、`menus` 和文章的 `tags` / `categories` 引擎会补成 `[]`，但 `archives`、`themePages`、`post.relatedPosts`、菜单的 `children` 可能是 **`null`**，所以循环一律写 `(xxx || []).forEach(...)`
 
 ---
 
@@ -378,7 +378,7 @@ Go 写 `.Site.CustomConfig.links`，EJS 写 `site.customConfig.links`（两者�
 |----------|----------------|------|
 | `index` | `posts`, `pagination` | `/`、`/page/2/` …（**必需**） |
 | `post` | `post` | 每篇文章一页（**必需**），`post.prevPost` / `nextPost` / `relatedPosts` 已算好 |
-| `blog` | `posts`, `pagination` | `/blog/` |
+| `blog` | `posts`, `pagination` | `/<postPath>/`（默认 `/post/`，分页 `/post/page/N/`） |
 | `archives` | `posts`, `archives`, `pagination` | `/archives/`（`archives` 分组键为大写 `Year` / `Posts`） |
 | `tags` | （仅全局） | `/tags/` |
 | `tag` | `posts`, `current_tag`（`tag`）, `pagination` | 每个标签一页 `/tag/<slug>/` |
