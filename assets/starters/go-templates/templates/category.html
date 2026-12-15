@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<head>
+    {{ template "head" . }}
+    <title>{{ .Category.Name }} | {{ .ThemeConfig.SiteName }}</title>
+</head>
+<body class="category">
+    {{ template "header" . }}
+
+    <main class="site-main">
+        <div class="category-page">
+            <h1 class="page-title">分类：{{ .Category.Name }}</h1>
+            {{ if .Category.Description }}<p class="category-desc">{{ .Category.Description }}</p>{{ end }}
+            <div class="post-list">
+                {{ range .Posts }}{{ template "post-card" . }}{{ end }}
+            </div>
+            {{ template "pagination" . }}
+        </div>
+    </main>
+
+    {{ template "footer" . }}
+</body>
+</html>

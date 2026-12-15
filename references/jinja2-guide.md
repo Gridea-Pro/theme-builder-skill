@@ -760,7 +760,6 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 ```jinja2
 {# ✅ 推荐 —— 语义化命名 #}
 {% block page_title %}{% endblock %}
-{% block meta_description %}{% endblock %}
 {% block main_content %}{% endblock %}
 {% block sidebar %}{% endblock %}
 {% block page_scripts %}{% endblock %}
@@ -872,23 +871,17 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 
 {% block title %}{{ post.title }} | {{ config.siteName }}{% endblock %}
 
-{% block head %}
-<meta name="description" content="{{ post.content|excerpt:160|striptags }}">
-<meta property="og:title" content="{{ post.title }}">
-<meta property="og:description" content="{{ post.content|excerpt:160|striptags }}">
-{% if post.cover %}
-<meta property="og:image" content="{{ post.cover }}">
-{% endif %}
-{% endblock %}
+{# description / Open Graph / JSON-LD 由引擎自动注入，这里不要再写（见 seo-and-meta.md） #}
 
 {% block content %}
 <article class="post-detail">
   <header class="post-header">
     <h1 class="post-title">{{ post.title }}</h1>
     <div class="post-meta">
-      <time datetime="{{ post.date }}">{{ post.date }}</time>
-      <span class="word-count">{{ post.content|word_count }} 字</span>
-      <span class="reading-time">约 {{ post.content|reading_time }} 分钟</span>
+      <time datetime="{{ post.date }}">{{ post.dateFormat }}</time>
+      <span class="word-count">{{ post.stats.words }} 字</span>
+      <span class="reading-time">{{ post.stats.text }}</span>
+      {% for cat in post.categories %}<a href="{{ cat.link }}" class="category">{{ cat.name }}</a>{% endfor %}
     </div>
     {% if post.tags|length > 0 %}
       <div class="post-tags">
@@ -899,9 +892,9 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
     {% endif %}
   </header>
 
-  {% if post.cover %}
+  {% if post.feature %}
     <div class="post-cover">
-      <img src="{{ post.cover }}" alt="{{ post.title }}">
+      <img src="{{ post.feature }}" alt="{{ post.title }}">
     </div>
   {% endif %}
 
@@ -911,20 +904,30 @@ Gridea Pro 的模板加载器会自动把 Jinja2 风格的 `loop.index` / `loop.
 
   <footer class="post-footer">
     <div class="post-nav">
-      {% if post.prev %}
-        <a href="{{ post.prev.link }}" class="post-nav-prev">
-          &laquo; {{ post.prev.title }}
+      {% if post.prevPost %}
+        <a href="{{ post.prevPost.link }}" class="post-nav-prev">
+          &laquo; {{ post.prevPost.title }}
         </a>
       {% endif %}
-      {% if post.next %}
-        <a href="{{ post.next.link }}" class="post-nav-next">
-          {{ post.next.title }} &raquo;
+      {% if post.nextPost %}
+        <a href="{{ post.nextPost.link }}" class="post-nav-next">
+          {{ post.nextPost.title }} &raquo;
         </a>
       {% endif %}
     </div>
+    {% if post.relatedPosts %}
+      <section class="related-posts">
+        <h2>推荐阅读</h2>
+        <ul>
+          {% for item in post.relatedPosts %}
+            <li><a href="{{ item.link }}">{{ item.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
   </footer>
 
-  {% if commentSetting %}
+  {% if commentSetting.showComment %}
     <section class="post-comments">
       {% include "partials/comment.html" %}
     </section>
@@ -1234,8 +1237,12 @@ body {
 {# 指定长度摘要 #}
 <p class="excerpt">{{ post.content|excerpt:150 }}</p>
 
-{# 摘要 + 去除 HTML 标签（纯文本） #}
-<meta name="description" content="{{ post.content|excerpt:160|strip_html }}">
+{# 摘要 + 去除 HTML 标签（纯文本），适合卡片里的纯文字摘要 #}
+<p class="excerpt">{{ post.content|strip_html|excerpt:160 }}</p>
+
+{# 更省事：引擎已经算好的摘要（HTML）和纯文本描述 #}
+<div class="excerpt">{{ post.abstract|safe }}</div>
+<p>{{ post.description }}</p>
 ```
 
 **相对时间**：

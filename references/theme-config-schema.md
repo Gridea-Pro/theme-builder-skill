@@ -22,7 +22,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 1. **主题识别**：Gridea Pro 通过此文件识别有效主题，无此文件则不加载
 2. **GUI 面板生成**：`customConfig` 数组中的每一项自动渲染为设置面板中的表单控件（输入框、文本域、下拉框、开关、图片上传）
 3. **模板变量注入**：用户在 GUI 中设置的值通过 `theme_config.xxx` 注入到模板中
-4. **引擎声明**：`templateEngine` 字段决定使用哪个模板引擎渲染
+4. **引擎声明**：`engine` 字段决定使用哪个模板引擎渲染
 
 ---
 
@@ -34,7 +34,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
   "version": "1.0.0",
   "author": "作者名",
   "description": "主题简短描述",
-  "templateEngine": "jinja2",
+  "engine": "jinja2",
   "customConfig": [
     {
       "name": "字段标识符",
@@ -61,7 +61,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 | `version` | string | 推荐 | 语义化版本号（如 `"1.0.0"`） |
 | `author` | string | 推荐 | 作者名称 |
 | `description` | string | 推荐 | 主题简短描述，显示在主题选择界面 |
-| `templateEngine` | string | 推荐 | 模板引擎标识：`"jinja2"`、`"go"`、`"ejs"`。未声明时默认 `"ejs"` |
+| `engine` | string | **必需** | 模板引擎：`"jinja2"`、`"go"`、`"ejs"`。旧写法 `templateEngine` 仍可识别但 `engine` 优先；不写时 Gridea Pro 按模板文件猜测，容易猜错 |
 | `customConfig` | array | 否 | 自定义配置项数组，每项生成一个 GUI 控件 |
 
 ### customConfig 子项字段
@@ -110,7 +110,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 ### 数组配置
 
-`type: "array"` 渲染成一组可增删的卡片，每张卡片的字段由 `arrayItems` 定义（字段本身支持 `input` / `select` / `switch` / `picture-upload` 等）：
+`type: "array"` 渲染成一组可增删的卡片，每张卡片的字段由 `arrayItems` 定义。**卡片里只支持** `input`（不带 `card`）、`select`、`switch` / `toggle`、`picture-upload` / `picture` / `image`；写 `textarea`、`markdown`、`radio`、嵌套 `array` 或 `input` + `card` 都会渲染成空白（以 `CustomSetting.vue` 的 arrayItems 分支为准）：
 
 ```json
 {
@@ -126,7 +126,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 }
 ```
 
-漏写 `arrayItems` 会渲染出空白卡片，`validate_syntax.py` 会报错拦截。
+漏写 `arrayItems`，或卡片里用了不支持的类型，`validate_syntax.py` 都会报错拦截。
 
 ### 数字配置的完整模式
 
@@ -168,7 +168,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 }
 ```
 
-#### input 兼作颜色配置（GUI 无 color 控件）
+#### input 普通颜色输入（更推荐 `"card": "color"` 取色器）
 
 ```json
 {
@@ -225,7 +225,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 }
 ```
 
-#### textarea 兼作代码注入（GUI 无 code 控件）
+#### textarea 兼作代码注入（没有 code 类型）
 
 ```json
 {
@@ -238,16 +238,18 @@ config.json 是主题与 Gridea Pro 之间的契约：
 }
 ```
 
-#### textarea 兼作多条候选列表（GUI 无 array 控件）
+#### 多条候选列表
+
+条目只有一两个文本字段时，用 `array` 加 `input` 子项最直观；只要一列纯文本，也可以用 `textarea` 每行一条，前端 JS `split('\n')`：
 
 ```json
 {
   "name": "subtitleList",
-  "label": "副标题候选（每行一条）",
+  "label": "副标题候选",
   "group": "基础设置",
-  "type": "textarea",
-  "value": "第一条文案\n第二条文案",
-  "note": "每行一条，前端 JS split('\\n') 后随机或轮播展示"
+  "type": "array",
+  "value": [{ "text": "第一条文案" }, { "text": "第二条文案" }],
+  "arrayItems": [{ "name": "text", "label": "文案", "type": "input" }]
 }
 ```
 
@@ -304,52 +306,65 @@ customConfig 中定义的配置项通过 `theme_config` 对象访问，`name` �
 
 ### Go Templates
 
+自定义配置在 `.Site.CustomConfig`（map）里，**不在** `.ThemeConfig`（那是只有内置字段的结构体，访问不存在的字段会报错）：
+
 ```go
-{{/* 访问主题色 */}}
+{{/* 访问主题色：map 键可以用点号，也可以用 index */}}
 <style>
   :root {
-    --primary-color: {{ .ThemeConfig.primaryColor }};
+    --primary-color: {{ safeCSS .Site.CustomConfig.primaryColor }};
   }
 </style>
 
-{{/* 条件判断布尔值 */}}
-{{ if .ThemeConfig.showSidebar }}
-  {{ template "partials/sidebar.html" . }}
+{{/* 条件判断布尔值（键不存在时为假，不报错） */}}
+{{ if .Site.CustomConfig.showSidebar }}
+  {{ template "sidebar" . }}
 {{ end }}
 
-{{/* 输出代码注入 */}}
-{{ .ThemeConfig.headerScript }}
+{{/* 输出代码注入：必须用 safeHTML，否则被转义 */}}
+{{ safeHTML (index .Site.CustomConfig "headerScript") }}
 ```
 
 ### EJS
+
+EJS 拿到的是 JSON 化的数据，自定义配置在 `site.customConfig`，内置站点设置在 `themeConfig`（**没有** `theme_config` / `config`）：
 
 ```ejs
 <!-- 访问主题色 -->
 <style>
   :root {
-    --primary-color: <%= theme_config.primaryColor %>;
+    --primary-color: <%= site.customConfig.primaryColor %>;
   }
 </style>
 
 <!-- 条件判断布尔值 -->
-<% if (theme_config.showSidebar) { %>
-  <%- include('partials/sidebar') %>
+<% if (site.customConfig.showSidebar) { %>
+  <%- include('./includes/sidebar') %>
 <% } %>
 
 <!-- 输出代码注入 -->
-<%- theme_config.headerScript %>
+<%- site.customConfig.headerScript %>
 ```
 
 ### 重要区分
 
 | 访问对象 | Jinja2 | Go Templates | EJS |
 |----------|--------|--------------|-----|
-| 站点名称 | `config.siteName` | `.Config.SiteName` | `config.siteName` |
-| 站点域名 | `config.domain` | `.Config.Domain` | `config.domain` |
-| 主题色（自定义） | `theme_config.primaryColor` | `.ThemeConfig.primaryColor` | `theme_config.primaryColor` |
-| 侧边栏开关（自定义） | `theme_config.showSidebar` | `.ThemeConfig.showSidebar` | `theme_config.showSidebar` |
+| 站点名称（内置） | `config.siteName` / `theme_config.siteName` | `.ThemeConfig.SiteName` | `themeConfig.siteName` |
+| 站点域名（内置） | `config.domain` | `.ThemeConfig.Domain` | `themeConfig.domain` |
+| 头像 | `config.avatar` | `.Site.CustomConfig.avatar` | `site.customConfig.avatar` |
+| 主题色（自定义） | `theme_config.primaryColor` | `.Site.CustomConfig.primaryColor` | `site.customConfig.primaryColor` |
+| 侧边栏开关（自定义） | `theme_config.showSidebar` | `.Site.CustomConfig.showSidebar` | `site.customConfig.showSidebar` |
+| 友链 | `links` | `.Site.CustomConfig.links` | `site.customConfig.links` |
 
-**核心规则**：`config` 是 Gridea Pro 内置的站点级配置，`theme_config` 是主题开发者通过 customConfig 自定义的配置。两者是不同的对象，切勿混用。
+**Jinja2 的合并规则**（`jinja2_renderer.go`）：`theme_config` = 内置站点字段 + customConfig，**同名时内置字段优先**；`config` / `site` = customConfig + theme_config 的键。所以：
+
+- 自定义项**不要**和内置字段同名（`siteName`、`domain`、`showFeatureImage`、`postPageSize`、`dateFormat`、`language` 等），否则 Jinja2 里用户填的值会被内置值盖住、永远读不到。`validate_syntax.py` 会对 Jinja2 主题给出警告
+- 每页文章数、文章 / 标签路径、日期格式由 Gridea Pro 的站点设置管理（`postPageSize`、`postPath`、`tagPath`、`dateFormat` …），主题不要再声明同类配置
+
+### 配置值存在哪里
+
+用户在设置面板保存的值写在站点目录的 `config/theme_setting.json`（字段 `customConfig`），渲染时和主题 config.json 里的默认 `value` 合并，用户值优先。
 
 ---
 
@@ -363,7 +378,7 @@ customConfig 中定义的配置项通过 `theme_config` 对象访问，`name` �
   "version": "2.1.0",
   "author": "Theme Dev",
   "description": "极光主题 —— 简约优雅的 Gridea Pro 博客主题",
-  "templateEngine": "jinja2",
+  "engine": "jinja2",
   "customConfig": [
     {
       "name": "subtitle",

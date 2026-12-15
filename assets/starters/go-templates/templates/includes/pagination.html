@@ -1,0 +1,6 @@
+{{ if or .Pagination.Prev .Pagination.Next }}
+<nav class="pagination">
+    {{ with .Pagination.Prev }}<a class="pagination-prev" href="{{ . }}">← 上一页</a>{{ end }}
+    {{ with .Pagination.Next }}<a class="pagination-next" href="{{ . }}">下一页 →</a>{{ end }}
+</nav>
+{{ end }}

@@ -1,52 +1,98 @@
 {
-  "config": {
-    "domain": "https://test.gridea.pro",
+  "_comment": "结构与 Gridea Pro 的 TemplateData JSON 一致（backend/internal/template/types.go）。render_test.py 按引擎把它组装成模板上下文；archives 由脚本按年份生成。",
+  "themeConfig": {
+    "themeName": "mock-theme",
     "siteName": "测试博客",
     "siteDescription": "这是一个用于测试 Gridea 主题渲染的模拟博客站点",
-    "avatar": "/media/images/avatar.jpg",
-    "logo": "/media/images/logo.png",
-    "favicon": "/media/images/favicon.ico",
-    "footerInfo": "Powered by <a href=\"https://gridea.pro\">Gridea Pro</a>"
+    "footerInfo": "Powered by <a href=\"https://gridea.pro\">Gridea Pro</a>",
+    "domain": "https://test.gridea.pro",
+    "postPageSize": 10,
+    "archivesPageSize": 50,
+    "postUrlFormat": "SLUG",
+    "tagUrlFormat": "SLUG",
+    "dateFormat": "YYYY年MM月DD日",
+    "language": "zh-CN",
+    "feedEnabled": true,
+    "feedFullText": false,
+    "feedCount": 10,
+    "postPath": "post",
+    "tagPath": "tag",
+    "tagsPath": "tags",
+    "categoryPath": "category",
+    "categoriesPath": "categories",
+    "linkPath": "links",
+    "memosPath": "memos",
+    "showFeatureImage": true
   },
-  "theme_config": {
-    "primaryColor": "#2563eb",
-    "showFeatureImage": true,
-    "postsPerPage": 10,
-    "enableDarkMode": true,
-    "socialGithub": "https://github.com/test",
-    "socialTwitter": "https://twitter.com/test",
-    "customCSS": "",
-    "customJS": "",
-    "footerSlogan": "写作是最好的思考方式"
+  "site": {
+    "customConfig": {
+      "avatar": "/media/images/avatar.jpg",
+      "primaryColor": "#2563eb",
+      "enableDarkMode": true,
+      "socialGithub": "https://github.com/test",
+      "socialTwitter": "https://twitter.com/test",
+      "customCSS": "",
+      "customJS": "",
+      "footerSlogan": "写作是最好的思考方式",
+      "links": [
+        {
+          "siteName": "Gridea Pro",
+          "siteLink": "https://github.com/Gridea-Pro/gridea-pro",
+          "description": "基于 Wails 的桌面静态博客写作客户端",
+          "avatar": "https://avatars.githubusercontent.com/u/0"
+        },
+        {
+          "siteName": "某友链示例",
+          "siteLink": "https://example.com",
+          "description": "一个简短描述",
+          "avatar": ""
+        }
+      ]
+    },
+    "utils": {
+      "now": 1772263800
+    }
   },
   "menus": [
     {
       "name": "首页",
-      "link": "/"
+      "link": "/",
+      "openType": "Internal"
     },
     {
       "name": "博客",
-      "link": "/blog"
+      "link": "/blog/",
+      "openType": "Internal"
     },
     {
       "name": "归档",
-      "link": "/archives"
+      "link": "/archives/",
+      "openType": "Internal"
     },
     {
       "name": "标签",
-      "link": "/tags"
+      "link": "/tags/",
+      "openType": "Internal"
     },
     {
       "name": "闪念",
-      "link": "/memos"
+      "link": "/memos/",
+      "openType": "Internal"
     },
     {
       "name": "友链",
-      "link": "/links"
+      "link": "/links/",
+      "openType": "Internal"
     },
     {
       "name": "关于",
-      "link": "/about"
+      "link": "/about/",
+      "openType": "Internal"
+    },
+    {
+      "name": "GitHub",
+      "link": "https://github.com/Gridea-Pro",
+      "openType": "External"
     }
   ],
   "posts": [
@@ -84,14 +130,16 @@
           "name": "前端",
           "slug": "frontend",
           "link": "/category/frontend/",
-          "count": 2
+          "count": 2,
+          "cover": "/media/images/category-cover.jpg",
+          "description": "前端开发相关的文章"
         }
       ],
       "feature": "/post-images/guide-cover.jpg",
       "stats": {
         "words": 1234,
-        "minutes": 5,
-        "text": "5 min read"
+        "minutes": 2,
+        "text": "2 分钟阅读"
       },
       "prevPost": null,
       "nextPost": {
@@ -102,7 +150,23 @@
       },
       "isTop": true,
       "hideInList": false,
-      "fileName": "gridea-pro-theme-guide"
+      "fileName": "gridea-pro-theme-guide",
+      "relatedPosts": [
+        {
+          "title": "Go 语言并发编程入门",
+          "link": "/post/go-concurrency/",
+          "fileName": "go-concurrency",
+          "feature": "/post-images/go-concurrency.jpg",
+          "dateFormat": "2026年02月20日"
+        },
+        {
+          "title": "CSS Grid 布局实战",
+          "link": "/post/css-grid/",
+          "fileName": "css-grid",
+          "feature": "",
+          "dateFormat": "2026年02月18日"
+        }
+      ]
     },
     {
       "title": "没有封面图和标签的文章",
@@ -114,7 +178,9 @@
       "feature": "",
       "isTop": false,
       "hideInList": false,
-      "fileName": "no-cover-no-tags"
+      "fileName": "no-cover-no-tags",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "这是一个非常非常长的文章标题用于测试在各种布局下标题是否会正确换行或截断而不会破坏整体页面布局设计",
@@ -132,7 +198,9 @@
       "feature": "/post-images/long-title.jpg",
       "isTop": false,
       "hideInList": false,
-      "fileName": "very-long-title"
+      "fileName": "very-long-title",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "HTML 特殊字符测试：<script>alert('XSS')</script> & \"引号\" & <b>标签</b>",
@@ -150,7 +218,9 @@
       "feature": "",
       "isTop": false,
       "hideInList": false,
-      "fileName": "html-special-chars"
+      "fileName": "html-special-chars",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "隐藏文章",
@@ -162,7 +232,9 @@
       "feature": "",
       "isTop": false,
       "hideInList": true,
-      "fileName": "hidden-post"
+      "fileName": "hidden-post",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "Go 语言并发编程入门",
@@ -185,7 +257,9 @@
       "feature": "/post-images/go-concurrency.jpg",
       "isTop": false,
       "hideInList": false,
-      "fileName": "go-concurrency"
+      "fileName": "go-concurrency",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "CSS Grid 布局实战",
@@ -203,7 +277,9 @@
       "feature": "",
       "isTop": false,
       "hideInList": false,
-      "fileName": "css-grid"
+      "fileName": "css-grid",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "Rust 所有权机制详解",
@@ -221,7 +297,9 @@
       "feature": "/post-images/rust.jpg",
       "isTop": false,
       "hideInList": false,
-      "fileName": "rust-ownership"
+      "fileName": "rust-ownership",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "2026 年值得关注的技术趋势",
@@ -239,7 +317,9 @@
       "feature": "/post-images/trends.jpg",
       "isTop": false,
       "hideInList": false,
-      "fileName": "tech-trends-2026"
+      "fileName": "tech-trends-2026",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "独立博客的价值",
@@ -257,7 +337,9 @@
       "feature": "",
       "isTop": false,
       "hideInList": false,
-      "fileName": "value-of-blogging"
+      "fileName": "value-of-blogging",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "Docker 容器化部署指南",
@@ -280,7 +362,9 @@
       "feature": "/post-images/docker.jpg",
       "isTop": false,
       "hideInList": false,
-      "fileName": "docker-guide"
+      "fileName": "docker-guide",
+      "categories": [],
+      "relatedPosts": []
     },
     {
       "title": "Vue 3 组合式 API 最佳实践",
@@ -298,74 +382,111 @@
       "feature": "",
       "isTop": false,
       "hideInList": false,
-      "fileName": "vue3-composition-api"
+      "fileName": "vue3-composition-api",
+      "categories": [],
+      "relatedPosts": []
     }
   ],
   "tags": [
     {
       "name": "教程",
       "link": "/tag/tutorial/",
-      "count": 3
+      "count": 3,
+      "slug": "tutorial"
     },
     {
       "name": "Gridea",
       "link": "/tag/gridea/",
-      "count": 5
+      "count": 5,
+      "slug": "gridea"
     },
     {
       "name": "测试",
       "link": "/tag/test/",
-      "count": 2
+      "count": 2,
+      "slug": "test"
     },
     {
       "name": "Go",
       "link": "/tag/go/",
-      "count": 3
+      "count": 3,
+      "slug": "go"
     },
     {
       "name": "CSS",
       "link": "/tag/css/",
-      "count": 2
+      "count": 2,
+      "slug": "css"
     },
     {
       "name": "Rust",
       "link": "/tag/rust/",
-      "count": 1
+      "count": 1,
+      "slug": "rust"
     },
     {
       "name": "随想",
       "link": "/tag/thoughts/",
-      "count": 2
+      "count": 2,
+      "slug": "thoughts"
+    }
+  ],
+  "categories": [
+    {
+      "name": "前端",
+      "slug": "frontend",
+      "link": "/category/frontend/",
+      "count": 2,
+      "cover": "/media/images/category-cover.jpg",
+      "description": "前端开发相关的文章"
     }
   ],
   "memos": [
     {
-      "content": "今天发现一个很棒的 Go 库，可以简化模板渲染。",
-      "date": "2026-02-28",
+      "id": "memo-001",
+      "content": "<p>今天发现一个很棒的 Go 库，可以简化模板渲染。</p>",
+      "tags": [],
+      "createdAt": "2026年02月28日",
+      "createdAtISO": "2026-02-28",
       "dateFormat": "2026年02月28日"
     },
     {
-      "content": "独立博客最大的价值在于：它是完全属于你自己的数字空间。\n\n不会被算法推荐左右，不会被平台规则限制。",
-      "date": "2026-02-25",
+      "id": "memo-002",
+      "content": "<p>独立博客最大的价值在于：它是完全属于你自己的数字空间。\n\n不会被算法推荐左右，不会被平台规则限制。</p>",
+      "tags": [],
+      "createdAt": "2026年02月25日",
+      "createdAtISO": "2026-02-25",
       "dateFormat": "2026年02月25日"
     },
     {
-      "content": "写代码的时候听 Lo-Fi Hip Hop 真的可以提升专注度 🎵",
-      "date": "2026-02-20",
+      "id": "memo-003",
+      "content": "<p>写代码的时候听 Lo-Fi Hip Hop 真的可以提升专注度 🎵</p>",
+      "tags": [],
+      "createdAt": "2026年02月20日",
+      "createdAtISO": "2026-02-20",
       "dateFormat": "2026年02月20日"
     }
   ],
   "pagination": {
+    "currentPage": 1,
+    "totalPages": 2,
+    "totalPosts": 12,
+    "hasPrev": false,
+    "hasNext": true,
+    "prevURL": "",
+    "nextURL": "/page/2/",
     "prev": "",
-    "next": "/page/2"
+    "next": "/page/2/"
+  },
+  "commentSetting": {
+    "showComment": false,
+    "commentPlatform": "Giscus",
+    "repo": "",
+    "repoId": "",
+    "category": "",
+    "categoryId": ""
   },
   "tag": {
-    "name": "教程",
-    "slug": "tutorial",
-    "link": "/tag/tutorial/",
-    "count": 3
-  },
-  "current_tag": {
     "name": "教程",
     "slug": "tutorial",
     "link": "/tag/tutorial/",
@@ -375,22 +496,12 @@
     "name": "前端",
     "slug": "frontend",
     "link": "/category/frontend/",
-    "count": 2
+    "count": 2,
+    "cover": "/media/images/category-cover.jpg",
+    "description": "前端开发相关的文章"
   },
-  "post": null,
-  "links": [
-    {
-      "siteName": "Gridea Pro",
-      "siteLink": "https://github.com/Gridea-Pro/gridea-pro",
-      "description": "基于 Wails 的桌面静态博客写作客户端",
-      "avatar": "https://avatars.githubusercontent.com/u/0"
-    },
-    {
-      "siteName": "某友链示例",
-      "siteLink": "https://example.com",
-      "description": "一个简短描述",
-      "avatar": ""
-    }
+  "themePages": [
+    "about"
   ],
   "now": "2026-02-28T15:30:00+08:00"
 }

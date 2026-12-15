@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>标签 | <%= themeConfig.siteName %></title>
+</head>
+<body class="tags">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="tags-page">
+            <h1 class="page-title">标签</h1>
+            <div class="tag-cloud">
+                <% (tags || []).forEach(function (tag) { %>
+                <a href="<%= tag.link %>" class="tag-item" title="<%= tag.count %> 篇文章"><%= tag.name %> <span class="tag-count">(<%= tag.count %>)</span></a>
+                <% }) %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

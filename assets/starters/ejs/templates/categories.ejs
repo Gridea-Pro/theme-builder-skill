@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>分类 | <%= themeConfig.siteName %></title>
+</head>
+<body class="categories">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="categories-page">
+            <h1 class="page-title">分类</h1>
+            <div class="category-list">
+                <% (categories || []).forEach(function (category) { %>
+                <a class="category-item" href="<%= category.link %>">
+                    <% if (category.cover) { %><img src="<%= category.cover %>" alt="<%= category.name %>"><% } %>
+                    <span class="category-name"><%= category.name %></span>
+                    <span class="category-count"><%= category.count %> 篇</span>
+                    <% if (category.description) { %><p class="category-desc"><%= category.description %></p><% } %>
+                </a>
+                <% }) %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

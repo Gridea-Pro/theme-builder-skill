@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title><%= category.name %> | <%= themeConfig.siteName %></title>
+</head>
+<body class="category">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="category-page">
+            <h1 class="page-title">分类：<%= category.name %></h1>
+            <% if (category.description) { %><p class="category-desc"><%= category.description %></p><% } %>
+            <div class="post-list">
+                <% (posts || []).forEach(function (post) { %>
+                    <%- include('./includes/post-card', { post: post }) %>
+                <% }) %>
+            </div>
+            <%- include('./includes/pagination') %>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

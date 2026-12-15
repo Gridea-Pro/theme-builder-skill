@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>闪念 | <%= themeConfig.siteName %></title>
+</head>
+<body class="memos">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="memos-page">
+            <h1 class="page-title">闪念</h1>
+            <div class="memos-list">
+                <% (memos || []).forEach(function (memo) { %>
+                <div class="memo-item" id="memo-<%= memo.id %>">
+                    <div class="memo-content"><%- memo.content %></div>
+                    <time class="memo-date" datetime="<%= memo.createdAtISO %>"><%= memo.createdAt %></time>
+                </div>
+                <% }) %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

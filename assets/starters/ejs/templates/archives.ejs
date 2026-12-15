@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>归档 | <%= themeConfig.siteName %></title>
+</head>
+<body class="archives">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="archives-page">
+            <h1 class="page-title">归档</h1>
+            <% (archives || []).forEach(function (group) { %>
+            <section class="archive-year">
+                <h2><%= group.Year %></h2>
+                <ul class="archive-list">
+                    <% (group.Posts || []).forEach(function (post) { %>
+                    <li class="archive-item">
+                        <time datetime="<%= post.date %>"><%= post.dateFormat %></time>
+                        <a href="<%= post.link %>"><%= post.title %></a>
+                    </li>
+                    <% }) %>
+                </ul>
+            </section>
+            <% }) %>
+            <%- include('./includes/pagination') %>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<header class="site-header">
+    <div class="header-inner">
+        <a class="site-logo" href="/">
+            <% if (site.customConfig.avatar) { %><img src="<%= site.customConfig.avatar %>" alt="logo"><% } %>
+            <span><%= themeConfig.siteName %></span>
+        </a>
+        <nav class="site-nav">
+            <% (menus || []).forEach(function (menu) { %>
+            <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+            <% }) %>
+        </nav>
+    </div>
+</header>

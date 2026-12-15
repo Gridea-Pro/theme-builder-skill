@@ -1,0 +1,7 @@
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="/favicon.ico">
+{{ if .ThemeConfig.FeedEnabled }}<link rel="alternate" type="application/rss+xml" title="{{ .ThemeConfig.SiteName }}" href="/feed.xml">{{ end }}
+<link rel="stylesheet" href="/styles/main.css">
+<style>:root { --color-primary: {{ with .Site.CustomConfig.primaryColor }}{{ safeCSS . }}{{ else }}#2563eb{{ end }}; }</style>
+{{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}

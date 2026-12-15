@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title>页面未找到 | <%= themeConfig.siteName %></title>
+</head>
+<body class="error-page">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="error-404">
+            <h1>404</h1>
+            <p>页面未找到</p>
+            <a href="/">返回首页</a>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

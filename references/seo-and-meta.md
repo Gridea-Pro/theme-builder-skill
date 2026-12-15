@@ -1,627 +1,160 @@
-# SEO 与 Meta 标签最佳实践
+# SEO 与 Meta 标签
 
-> 本文档提供博客主题中所有 SEO 相关标签的完整模板代码。
-> 每个部分同时提供 Jinja2（主推）、Go Templates、EJS 三种引擎的写法。
-> Gridea Pro 的 Go 模板基于 Pongo2，过滤器参数用冒号分隔，不用括号。
+> 结论先说：**Gridea Pro 在渲染后会自动往每个页面的 `</head>` 前注入 SEO 标签**，主题只需要负责
+> charset、viewport、`<title>`、favicon、样式和 RSS 链接。主题自己再写 description / Open Graph / JSON-LD，
+> 页面里就会出现**两份**，搜索引擎和社交平台可能取到错的那份。
+>
+> 依据：`backend/internal/engine/html_postprocessor.go`（`injectSeo`、`buildOpenGraph`、`buildJsonLD`、`injectPwa`）。
 
 ## 目录
 
-1. [基础 Meta](#1-基础-meta)
-2. [Open Graph（社交分享）](#2-open-graph)
-3. [Twitter Card](#3-twitter-card)
-4. [JSON-LD 结构化数据](#4-json-ld-结构化数据)
-5. [RSS / Atom Feed](#5-rss--atom-feed)
-6. [Sitemap](#6-sitemap)
-7. [Robots](#7-robots)
-8. [性能相关标签](#8-性能相关标签)
+1. [引擎自动注入了什么](#1-引擎自动注入了什么)
+2. [主题要写的 head](#2-主题要写的-head)
+3. [页面标题](#3-页面标题)
+4. [RSS / Atom 链接](#4-rss--atom-链接)
+5. [独立页面的描述](#5-独立页面的描述)
+6. [主题不要再写的标签](#6-主题不要再写的标签)
+7. [性能相关标签](#7-性能相关标签)
 
 ---
 
-## 1. 基础 Meta
+## 1. 引擎自动注入了什么
 
-每个页面都必须包含的基础标签。
+除 description 外，全部按用户在 Gridea Pro「SEO 设置」里的开关注入，主题不需要也不应该提供同类配置项。description 没有开关，只要算出来的内容不为空就注入。
+
+所有注入都插在 `</head>` 前；页面没有 `</head>` 时什么都不注入。
+
+| 内容 | 说明 |
+|------|------|
+| `<meta name="description">` | 文章页：文章描述 → 摘要 → 正文前 160 字；列表页（标签、分类、归档等）按内容生成；首页和 404 用 SEO 站点描述 → 站点描述 |
+| `<meta name="keywords">` | SEO 设置里填了才有 |
+| `<link rel="canonical">` | 开关打开时注入，地址 = 域名 + 页面路径 |
+| Open Graph | `og:title`、`og:description`、`og:url`、`og:type`（文章页 `article`，其余 `website`）、`og:site_name`、`og:image`（文章封面 → SEO 默认图 → 站点头像） |
+| Twitter Card | `twitter:card`（summary_large_image）、`twitter:url`、`twitter:title`、`twitter:description`、`twitter:image`、`twitter:site`、`twitter:creator` |
+| JSON-LD | 文章页：`BlogPosting` + `BreadcrumbList`；首页：`WebSite`（带 SearchAction） |
+| 统计代码 | Google Analytics、百度统计、Plausible、Umami、Cloudflare Web Analytics |
+| 站长验证 | Google、Bing、百度、360、Yandex 的验证 meta |
+| 自定义代码 | SEO 设置里的自定义 head 代码；body 开头 / 结尾的自定义代码 |
+| PWA | 开启 PWA 时注入 `manifest`、`theme-color`、`apple-touch-icon`、各尺寸 icon 等 |
+| `<meta name="generator">` | 标识 Gridea Pro |
+| KaTeX 样式 | 页面含公式且开关打开时注入 katex.min.css；主题自带的旧版本链接会被换成内置版本 |
+
+同时引擎还会生成这些文件（不是模板）：`/feed.xml`、`/atom.xml`（RSS 开启时）、`/sitemap.xml`、`/robots.txt`（SEO 设置开启时）、`/api/search.json`、`/manifest.json`、`/llms.txt`。
+
+---
+
+## 2. 主题要写的 head
 
 ### Jinja2
 
-```html
+```jinja2
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-
-{# 页面标题 #}
-<title>{% block title %}{{ site.title }}{% endblock %}</title>
-
-{# 页面描述——文章页用摘要，其他页面用站点描述 #}
-{% if post %}
-  <meta name="description" content="{{ post.abstract | truncatechars:160 }}">
-{% else %}
-  <meta name="description" content="{{ site.description | truncatechars:160 }}">
-{% endif %}
-
-{# 作者 #}
-<meta name="author" content="{{ site.author }}">
-
-{# 规范链接——防止重复内容 #}
-<link rel="canonical" href="{{ current_url }}">
-
-{# 站点图标 #}
-<link rel="icon" href="{{ site.favicon }}" type="image/x-icon">
-<link rel="apple-touch-icon" href="{{ site.avatar }}">
-
-{# 语言 #}
-<meta http-equiv="content-language" content="zh-CN">
-
-{# 关键词（可选，搜索引擎权重已低） #}
-{% if post and post.tags %}
-  <meta name="keywords" content="{% for tag in post.tags %}{{ tag.name }}{% if not loop.last %},{% endif %}{% endfor %}">
-{% endif %}
+<link rel="icon" href="/favicon.ico">
+{% if theme_config.feedEnabled %}<link rel="alternate" type="application/rss+xml" title="{{ config.siteName }}" href="/feed.xml">{% endif %}
+<link rel="stylesheet" href="/styles/main.css">
+{% if theme_config.customCSS %}<style>{{ theme_config.customCSS|safe }}</style>{% endif %}
+<title>{% block title %}{{ config.siteName }}{% endblock %}</title>
 ```
 
-### Go Templates (Pongo2)
+### Go Templates
 
-```html
+```go-template
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-{% block title %}<title>{{ site.title }}</title>{% endblock %}
-
-{% if post %}
-  <meta name="description" content="{{ post.abstract|truncatechars:160 }}">
-{% else %}
-  <meta name="description" content="{{ site.description|truncatechars:160 }}">
-{% endif %}
-
-<meta name="author" content="{{ site.author }}">
-<link rel="canonical" href="{{ current_url }}">
-<link rel="icon" href="{{ site.favicon }}" type="image/x-icon">
+<link rel="icon" href="/favicon.ico">
+{{ if .ThemeConfig.FeedEnabled }}<link rel="alternate" type="application/rss+xml" title="{{ .ThemeConfig.SiteName }}" href="/feed.xml">{{ end }}
+<link rel="stylesheet" href="/styles/main.css">
+{{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}
+<title>{{ if .SiteTitle }}{{ .SiteTitle }}{{ else }}{{ .ThemeConfig.SiteName }}{{ end }}</title>
 ```
 
 ### EJS
 
-```html
+```ejs
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title><%= typeof post !== 'undefined' ? post.title + ' - ' + site.title : site.title %></title>
-
-<% if (typeof post !== 'undefined') { %>
-  <meta name="description" content="<%= post.abstract.substring(0, 160) %>">
-<% } else { %>
-  <meta name="description" content="<%= site.description.substring(0, 160) %>">
-<% } %>
-
-<meta name="author" content="<%= site.author %>">
-<link rel="canonical" href="<%= current_url %>">
-<link rel="icon" href="<%= site.favicon %>" type="image/x-icon">
+<link rel="icon" href="/favicon.ico">
+<% if (themeConfig.feedEnabled) { %><link rel="alternate" type="application/rss+xml" title="<%= themeConfig.siteName %>" href="/feed.xml"><% } %>
+<link rel="stylesheet" href="/styles/main.css">
+<% if (site.customConfig.customCSS) { %><style><%- site.customConfig.customCSS %></style><% } %>
+<title><%= siteTitle || themeConfig.siteName %></title>
 ```
+
+- favicon：用户在 Gridea Pro 里设置的 favicon 会复制到站点根目录，固定写 `/favicon.ico`
+- `<meta charset>` 放在 `<title>` 前面，浏览器才能正确解码中文标题
+- 脚手架生成的 `head` 组件就是上面的写法（RSS 链接也在里面），只是 `<title>` 放在了每个页面里，按页面拼好
 
 ---
 
-## 2. Open Graph
+## 3. 页面标题
 
-社交平台（微信、Facebook、LinkedIn 等）抓取分享卡片时使用 OG 标签。
+| 引擎 | 写法 |
+|------|------|
+| Jinja2 | 没有现成变量，在各页面的 `{% block title %}` 里拼：`{{ post.title }} \| {{ config.siteName }}` |
+| Go | `.SiteTitle`：引擎拼好的标题，**只在文章页、标签页、分类页有值**（「标题 \| 站点名」），其余页面是空字符串，要写兜底 |
+| EJS | `siteTitle`：同上 |
 
-### Jinja2
+脚手架没有用 `.SiteTitle` / `siteTitle`，而是每个页面自己拼标题，三种引擎写法一致。
 
-```html
-{# ── 首页 ── #}
-{% block og_tags %}
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="{{ site.title }}">
-<meta property="og:title" content="{{ site.title }}">
-<meta property="og:description" content="{{ site.description | truncatechars:200 }}">
-<meta property="og:url" content="{{ site.url }}">
-{% if site.avatar %}
-  <meta property="og:image" content="{{ site.avatar }}">
-{% endif %}
-<meta property="og:locale" content="zh_CN">
-{% endblock %}
-```
+如果用户在 SEO 设置里填了「首页标题」，引擎会替换首页**第一页**的第一个 `<title>`；首页分页（`/page/2/`）和其他页面保留主题自己的标题。
 
-```html
-{# ── 文章页 ── #}
-{% block og_tags %}
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="{{ site.title }}">
-<meta property="og:title" content="{{ post.title }}">
-<meta property="og:description" content="{{ post.abstract | truncatechars:200 }}">
-<meta property="og:url" content="{{ post.url }}">
-{% if post.cover %}
-  <meta property="og:image" content="{{ post.cover }}">
-{% else %}
-  <meta property="og:image" content="{{ site.avatar }}">
-{% endif %}
-<meta property="og:locale" content="zh_CN">
-<meta property="article:published_time" content="{{ post.date }}">
-<meta property="article:author" content="{{ site.author }}">
-{% for tag in post.tags %}
-  <meta property="article:tag" content="{{ tag.name }}">
-{% endfor %}
-{% endblock %}
-```
-
-```html
-{# ── 标签页 ── #}
-{% block og_tags %}
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="{{ site.title }}">
-<meta property="og:title" content="标签: {{ tag.name }} - {{ site.title }}">
-<meta property="og:description" content="包含「{{ tag.name }}」标签的所有文章">
-<meta property="og:url" content="{{ tag.url }}">
-<meta property="og:locale" content="zh_CN">
-{% endblock %}
-```
-
-### Go Templates (Pongo2)
-
-```html
-{# 文章页 #}
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="{{ site.title }}">
-<meta property="og:title" content="{{ post.title }}">
-<meta property="og:description" content="{{ post.abstract|truncatechars:200 }}">
-<meta property="og:url" content="{{ post.url }}">
-{% if post.cover %}
-  <meta property="og:image" content="{{ post.cover }}">
-{% else %}
-  <meta property="og:image" content="{{ site.avatar }}">
-{% endif %}
-<meta property="og:locale" content="zh_CN">
-<meta property="article:published_time" content="{{ post.date }}">
-{% for tag in post.tags %}
-  <meta property="article:tag" content="{{ tag.name }}">
-{% endfor %}
-```
-
-### EJS
-
-```html
-<!-- 文章页 -->
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="<%= site.title %>">
-<meta property="og:title" content="<%= post.title %>">
-<meta property="og:description" content="<%= post.abstract.substring(0, 200) %>">
-<meta property="og:url" content="<%= post.url %>">
-<% if (post.cover) { %>
-  <meta property="og:image" content="<%= post.cover %>">
-<% } else { %>
-  <meta property="og:image" content="<%= site.avatar %>">
-<% } %>
-<meta property="og:locale" content="zh_CN">
-<meta property="article:published_time" content="<%= post.date %>">
-<% post.tags.forEach(function(tag) { %>
-  <meta property="article:tag" content="<%= tag.name %>">
-<% }); %>
-```
+Open Graph 的标题由引擎单独生成，不读 `<title>`。
 
 ---
 
-## 3. Twitter Card
+## 4. RSS / Atom 链接
 
-Twitter/X 分享卡片。`summary_large_image` 显示大图效果最佳。
-
-### Jinja2
-
-```html
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{ post.title if post else site.title }}">
-<meta name="twitter:description" content="{{ (post.abstract if post else site.description) | truncatechars:200 }}">
-{% if post and post.cover %}
-  <meta name="twitter:image" content="{{ post.cover }}">
-{% elif site.avatar %}
-  <meta name="twitter:image" content="{{ site.avatar }}">
-{% endif %}
-```
-
-### Go Templates (Pongo2)
-
-```html
-<meta name="twitter:card" content="summary_large_image">
-{% if post %}
-  <meta name="twitter:title" content="{{ post.title }}">
-  <meta name="twitter:description" content="{{ post.abstract|truncatechars:200 }}">
-  {% if post.cover %}
-    <meta name="twitter:image" content="{{ post.cover }}">
-  {% endif %}
-{% else %}
-  <meta name="twitter:title" content="{{ site.title }}">
-  <meta name="twitter:description" content="{{ site.description|truncatechars:200 }}">
-{% endif %}
-```
-
-### EJS
-
-```html
-<meta name="twitter:card" content="summary_large_image">
-<% if (typeof post !== 'undefined') { %>
-  <meta name="twitter:title" content="<%= post.title %>">
-  <meta name="twitter:description" content="<%= post.abstract.substring(0, 200) %>">
-  <% if (post.cover) { %>
-    <meta name="twitter:image" content="<%= post.cover %>">
-  <% } %>
-<% } else { %>
-  <meta name="twitter:title" content="<%= site.title %>">
-  <meta name="twitter:description" content="<%= site.description.substring(0, 200) %>">
-<% } %>
-```
+引擎会在 RSS 开启（`feedEnabled`）时生成 `/feed.xml` 和 `/atom.xml`，但**不会**往 head 里加 `<link rel="alternate">`，这一行要主题写（见上面的 head 示例）。
 
 ---
 
-## 4. JSON-LD 结构化数据
+## 5. 独立页面的描述
 
-帮助搜索引擎理解页面内容，可在搜索结果中展示富摘要（Rich Snippet）。
-
-### 4.1 首页 —— WebSite 结构
-
-#### Jinja2
+`templates/pages/<slug>` 渲染的独立页面是唯一可以自己写 description 的地方：
 
 ```html
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "{{ site.title }}",
-  "url": "{{ site.url }}",
-  "description": "{{ site.description }}",
-  "author": {
-    "@type": "Person",
-    "name": "{{ site.author }}"
-  },
-  "potentialAction": {
-    "@type": "SearchAction",
-    "target": "{{ site.url }}/search?q={search_term_string}",
-    "query-input": "required name=search_term_string"
-  }
-}
-</script>
+<meta name="description" content="关于我和这个博客">
 ```
 
-### 4.2 文章页 —— BlogPosting 结构
+引擎会把它的内容当作本页描述统一注入，并删掉原标签，所以页面里最终仍然只有一份。`validate_syntax.py` 对 `pages/` 下的 description 不报警告。
 
-#### Jinja2
-
-```html
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "{{ post.title }}",
-  "description": "{{ post.abstract | truncatechars:200 }}",
-  "url": "{{ post.url }}",
-  "datePublished": "{{ post.date }}",
-  "dateModified": "{{ post.date }}",
-  "author": {
-    "@type": "Person",
-    "name": "{{ site.author }}"
-  },
-  "publisher": {
-    "@type": "Organization",
-    "name": "{{ site.title }}",
-    "logo": {
-      "@type": "ImageObject",
-      "url": "{{ site.avatar }}"
-    }
-  },
-  {% if post.cover %}
-  "image": "{{ post.cover }}",
-  {% endif %}
-  "mainEntityOfPage": {
-    "@type": "WebPage",
-    "@id": "{{ post.url }}"
-  },
-  "keywords": "{% for tag in post.tags %}{{ tag.name }}{% if not loop.last %}, {% endif %}{% endfor %}"
-}
-</script>
-```
-
-#### Go Templates (Pongo2)
-
-```html
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "{{ post.title }}",
-  "description": "{{ post.abstract|truncatechars:200 }}",
-  "url": "{{ post.url }}",
-  "datePublished": "{{ post.date }}",
-  "dateModified": "{{ post.date }}",
-  "author": {
-    "@type": "Person",
-    "name": "{{ site.author }}"
-  },
-  "publisher": {
-    "@type": "Organization",
-    "name": "{{ site.title }}",
-    "logo": {
-      "@type": "ImageObject",
-      "url": "{{ site.avatar }}"
-    }
-  },
-  {% if post.cover %}
-  "image": "{{ post.cover }}",
-  {% endif %}
-  "mainEntityOfPage": {
-    "@type": "WebPage",
-    "@id": "{{ post.url }}"
-  }
-}
-</script>
-```
-
-#### EJS
-
-```html
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "<%= post.title %>",
-  "description": "<%= post.abstract.substring(0, 200) %>",
-  "url": "<%= post.url %>",
-  "datePublished": "<%= post.date %>",
-  "dateModified": "<%= post.date %>",
-  "author": {
-    "@type": "Person",
-    "name": "<%= site.author %>"
-  },
-  "publisher": {
-    "@type": "Organization",
-    "name": "<%= site.title %>",
-    "logo": {
-      "@type": "ImageObject",
-      "url": "<%= site.avatar %>"
-    }
-  },
-  <% if (post.cover) { %>
-  "image": "<%= post.cover %>",
-  <% } %>
-  "mainEntityOfPage": {
-    "@type": "WebPage",
-    "@id": "<%= post.url %>"
-  }
-}
-</script>
-```
+引擎只认这一种写法：`name` 在前、`content` 在后、都用双引号。写成 `content="…" name="description"` 或单引号时不会被识别，页面里就会有两份 description。
 
 ---
 
-## 5. RSS / Atom Feed
+## 6. 主题不要再写的标签
 
-在 `<head>` 中放置自动发现链接，RSS 阅读器可自动检测。
+`validate_syntax.py` 发现下面这些会给出警告：
 
-### Jinja2
+| 不要写 | 原因 |
+|--------|------|
+| `<meta name="description">`（`pages/` 以外） | 引擎按页面类型生成 |
+| `<meta property="og:*">` | 引擎生成，且图片有兜底逻辑 |
+| `<meta name="twitter:*">` | 同上 |
+| `<script type="application/ld+json">` | 引擎生成 BlogPosting / WebSite / BreadcrumbList |
+| `<link rel="canonical">` | 引擎按域名 + 路径生成 |
+| 统计代码配置项（GA ID 等） | 用户在 SEO 设置里填，引擎注入 |
 
-```html
-<link rel="alternate" type="application/rss+xml"
-      title="{{ site.title }} - RSS"
-      href="{{ site.url }}/rss.xml">
-<link rel="alternate" type="application/atom+xml"
-      title="{{ site.title }} - Atom"
-      href="{{ site.url }}/atom.xml">
-```
-
-### Go Templates (Pongo2)
-
-```html
-<link rel="alternate" type="application/rss+xml"
-      title="{{ site.title }} - RSS"
-      href="{{ site.url }}/rss.xml">
-<link rel="alternate" type="application/atom+xml"
-      title="{{ site.title }} - Atom"
-      href="{{ site.url }}/atom.xml">
-```
-
-### EJS
-
-```html
-<link rel="alternate" type="application/rss+xml"
-      title="<%= site.title %> - RSS"
-      href="<%= site.url %>/rss.xml">
-<link rel="alternate" type="application/atom+xml"
-      title="<%= site.title %> - Atom"
-      href="<%= site.url %>/atom.xml">
-```
+旧主题里常见的 `site.url`、`current_url`、`post.url`、`tag.url` 这些变量**都不存在**，照抄会输出空字符串。文章和标签的地址用 `post.link`、`tag.link`；需要完整地址时拼 `config.domain` + `post.link`。
 
 ---
 
-## 6. Sitemap
+## 7. 性能相关标签
 
-帮助搜索引擎爬虫发现所有页面。Gridea 会自动生成 sitemap，只需在 `<head>` 中声明。
-
-### Jinja2
+这些引擎不会注入，主题可以按需添加：
 
 ```html
-<link rel="sitemap" type="application/xml"
-      title="Sitemap"
-      href="{{ site.url }}/sitemap.xml">
-```
-
-### Go Templates (Pongo2)
-
-```html
-<link rel="sitemap" type="application/xml"
-      title="Sitemap"
-      href="{{ site.url }}/sitemap.xml">
-```
-
-### EJS
-
-```html
-<link rel="sitemap" type="application/xml"
-      title="Sitemap"
-      href="<%= site.url %>/sitemap.xml">
-```
-
----
-
-## 7. Robots
-
-控制搜索引擎对当前页面的索引行为。
-
-### 常见模式
-
-```html
-<!-- 允许索引和跟踪链接（默认行为，可不写） -->
-<meta name="robots" content="index, follow">
-
-<!-- 不索引当前页面（如标签页、分页第2页+） -->
-<meta name="robots" content="noindex, follow">
-
-<!-- 不索引、不跟踪（如搜索结果页） -->
-<meta name="robots" content="noindex, nofollow">
-```
-
-### Jinja2 实用写法
-
-```html
-{# 分页第2页及之后不索引，防止重复内容 #}
-{% if pagination and pagination.current > 1 %}
-  <meta name="robots" content="noindex, follow">
-{% else %}
-  <meta name="robots" content="index, follow">
-{% endif %}
-```
-
-### Go Templates (Pongo2)
-
-```html
-{% if pagination and pagination.current > 1 %}
-  <meta name="robots" content="noindex, follow">
-{% else %}
-  <meta name="robots" content="index, follow">
-{% endif %}
-```
-
-### EJS
-
-```html
-<% if (typeof pagination !== 'undefined' && pagination.current > 1) { %>
-  <meta name="robots" content="noindex, follow">
-<% } else { %>
-  <meta name="robots" content="index, follow">
-<% } %>
-```
-
----
-
-## 8. 性能相关标签
-
-放置在 `<head>` 顶部，优化资源加载顺序。
-
-### Jinja2
-
-```html
-{# DNS 预解析——提前解析外部域名 #}
-<link rel="dns-prefetch" href="//fonts.googleapis.com">
-<link rel="dns-prefetch" href="//cdn.jsdelivr.net">
-
-{# 预连接——建立完整连接（DNS + TCP + TLS） #}
-<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<!-- 预连接第三方字体 / CDN -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-{# 预加载关键资源 #}
-<link rel="preload" href="{{ site.url }}/styles/main.css" as="style">
-<link rel="preload" href="{{ site.url }}/fonts/subset.woff2" as="font" type="font/woff2" crossorigin>
+<!-- 首屏关键样式可以预加载 -->
+<link rel="preload" href="/styles/main.css" as="style">
 
-{# 字体显示策略——防止字体加载期间文字不可见 #}
-<style>
-  @font-face {
-    font-family: "CustomFont";
-    src: url("/fonts/subset.woff2") format("woff2");
-    font-display: swap;
-  }
-</style>
+<!-- 非首屏图片懒加载 -->
+<img src="{{ post.feature }}" alt="{{ post.title }}" loading="lazy" decoding="async">
 
-{# 非关键 CSS 延迟加载 #}
-<link rel="preload" href="{{ site.url }}/styles/syntax.css" as="style"
-      onload="this.onload=null;this.rel='stylesheet'">
-<noscript>
-  <link rel="stylesheet" href="{{ site.url }}/styles/syntax.css">
-</noscript>
-```
-
-### Go Templates (Pongo2)
-
-```html
-<link rel="dns-prefetch" href="//fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" href="{{ site.url }}/styles/main.css" as="style">
-<link rel="preload" href="{{ site.url }}/fonts/subset.woff2" as="font" type="font/woff2" crossorigin>
-```
-
-### EJS
-
-```html
-<link rel="dns-prefetch" href="//fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" href="<%= site.url %>/styles/main.css" as="style">
-<link rel="preload" href="<%= site.url %>/fonts/subset.woff2" as="font" type="font/woff2" crossorigin>
-```
-
----
-
-## 完整 `<head>` 模板汇总（Jinja2）
-
-将以上所有标签整合在一个 `_head.html` partial 中：
-
-```html
-{# templates/includes/_head.html #}
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="X-UA-Compatible" content="IE=edge">
-
-  {# 性能——尽早放置 #}
-  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" href="{{ site.url }}/styles/main.css" as="style">
-
-  {# 标题 #}
-  <title>{% block title %}{{ site.title }}{% endblock %}</title>
-
-  {# 描述 #}
-  {% if post %}
-    <meta name="description" content="{{ post.abstract | truncatechars:160 }}">
-  {% else %}
-    <meta name="description" content="{{ site.description | truncatechars:160 }}">
-  {% endif %}
-
-  <meta name="author" content="{{ site.author }}">
-  <link rel="canonical" href="{{ current_url }}">
-  <link rel="icon" href="{{ site.favicon }}" type="image/x-icon">
-
-  {# Robots #}
-  {% if pagination and pagination.current > 1 %}
-    <meta name="robots" content="noindex, follow">
-  {% endif %}
-
-  {# Open Graph #}
-  {% block og_tags %}
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="{{ site.title }}">
-  <meta property="og:title" content="{{ site.title }}">
-  <meta property="og:description" content="{{ site.description | truncatechars:200 }}">
-  <meta property="og:url" content="{{ site.url }}">
-  <meta property="og:locale" content="zh_CN">
-  {% endblock %}
-
-  {# Twitter Card #}
-  <meta name="twitter:card" content="summary_large_image">
-  {% block twitter_tags %}{% endblock %}
-
-  {# JSON-LD #}
-  {% block jsonld %}{% endblock %}
-
-  {# RSS #}
-  <link rel="alternate" type="application/rss+xml"
-        title="{{ site.title }}" href="{{ site.url }}/rss.xml">
-  <link rel="sitemap" type="application/xml"
-        title="Sitemap" href="{{ site.url }}/sitemap.xml">
-
-  {# 样式表 #}
-  <link rel="stylesheet" href="{{ site.url }}/styles/main.css">
-</head>
+<!-- 脚本延迟执行 -->
+<script src="/scripts/app.js" defer></script>
 ```

@@ -1,42 +1,74 @@
 {
-  "config": {
-    "domain": "https://test.gridea.pro",
+  "_comment": "结构与 Gridea Pro 的 TemplateData JSON 一致（backend/internal/template/types.go）。render_test.py 按引擎把它组装成模板上下文；archives 由脚本按年份生成。",
+  "themeConfig": {
+    "themeName": "mock-theme",
     "siteName": "空白博客",
     "siteDescription": "用于测试空状态的模拟博客",
-    "avatar": "",
-    "logo": "",
-    "favicon": "",
-    "footerInfo": ""
+    "footerInfo": "",
+    "domain": "https://test.gridea.pro",
+    "postPageSize": 10,
+    "archivesPageSize": 50,
+    "postUrlFormat": "SLUG",
+    "tagUrlFormat": "SLUG",
+    "dateFormat": "YYYY年MM月DD日",
+    "language": "zh-CN",
+    "feedEnabled": true,
+    "feedFullText": false,
+    "feedCount": 10,
+    "postPath": "post",
+    "tagPath": "tag",
+    "tagsPath": "tags",
+    "categoryPath": "category",
+    "categoriesPath": "categories",
+    "linkPath": "links",
+    "memosPath": "memos",
+    "showFeatureImage": true
   },
-  "theme_config": {
-    "primaryColor": "#2563eb",
-    "showFeatureImage": true,
-    "postsPerPage": 10,
-    "enableDarkMode": false,
-    "socialGithub": "",
-    "socialTwitter": "",
-    "customCSS": "",
-    "customJS": "",
-    "footerSlogan": ""
+  "site": {
+    "customConfig": {
+      "primaryColor": "#2563eb",
+      "enableDarkMode": false,
+      "socialGithub": "",
+      "socialTwitter": "",
+      "customCSS": "",
+      "customJS": "",
+      "footerSlogan": "",
+      "links": []
+    },
+    "utils": {
+      "now": 1772263800
+    }
   },
   "menus": [],
   "posts": [],
   "tags": [],
+  "categories": [],
   "memos": [],
   "pagination": {
+    "currentPage": 1,
+    "totalPages": 1,
+    "totalPosts": 0,
+    "hasPrev": false,
+    "hasNext": false,
+    "prevURL": "",
+    "nextURL": "",
     "prev": "",
     "next": ""
+  },
+  "commentSetting": {
+    "showComment": false,
+    "commentPlatform": "Giscus",
+    "repo": "",
+    "repoId": "",
+    "category": "",
+    "categoryId": ""
   },
   "tag": {
     "name": "",
     "link": "",
     "count": 0
   },
-  "current_tag": {
-    "name": "",
-    "link": "",
-    "count": 0
-  },
-  "post": null,
+  "category": {},
+  "themePages": [],
   "now": "2026-02-28T15:30:00+08:00"
 }

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('./includes/head') %>
+    <title><%= tag.name %> | <%= themeConfig.siteName %></title>
+</head>
+<body class="tag">
+    <%- include('./includes/header') %>
+
+    <main class="site-main">
+        <div class="tag-page">
+            <h1 class="page-title">标签：<%= tag.name %></h1>
+            <div class="post-list">
+                <% (posts || []).forEach(function (post) { %>
+                    <%- include('./includes/post-card', { post: post }) %>
+                <% }) %>
+            </div>
+            <%- include('./includes/pagination') %>
+        </div>
+    </main>
+
+    <%- include('./includes/footer') %>
+</body>
+</html>

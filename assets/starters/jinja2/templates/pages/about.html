@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}关于 | {{ theme_config.siteName }}{% endblock %}
+{% block body_class %}about{% endblock %}
+
+{% block content %}
+<div class="about-page">
+    <h1 class="page-title">关于</h1>
+    <div class="about-content">
+        {% if config.avatar %}<img class="about-avatar" src="{{ config.avatar }}" alt="{{ theme_config.siteName }}">{% endif %}
+        <p>{{ theme_config.siteDescription }}</p>
+    </div>
+</div>
+{% endblock %}

@@ -27,10 +27,10 @@ Go Templates 使用双花括号 `{{ }}` 包裹表达式。Gridea Pro 底层使�
 
 ```go-template
 {{/* 基本变量输出（自动 HTML 转义） */}}
-<h1>{{ .Config.SiteName }}</h1>
-<p>{{ .Config.SiteDescription }}</p>
-<img src="{{ .Config.Avatar }}" alt="头像">
-<a href="{{ .Config.Domain }}">首页</a>
+<h1>{{ .ThemeConfig.SiteName }}</h1>
+<p>{{ .ThemeConfig.SiteDescription }}</p>
+<img src="{{ .Site.CustomConfig.avatar }}" alt="头像">
+<a href="{{ .ThemeConfig.Domain }}">首页</a>
 ```
 
 **关于 HTML 内容输出：**
@@ -43,24 +43,33 @@ Gridea Pro 中 `.Post.Content` 已被标记为 `template.HTML` 类型，不会�
 <article>{{ .Post.Content }}</article>
 ```
 
-**重要提示：** Go Templates 中变量访问统一使用 **PascalCase**（大驼峰），例如：
+**重要提示：** Go 渲染器把 `*TemplateData` 结构体**原样**交给模板（`backend/internal/template/types.go`），
+结构体字段统一使用 **PascalCase**；只有 `.Site.CustomConfig` 是 map，键名就是 config.json 里 `customConfig[].name` 的原样写法。
 
 | 变量路径 | 说明 |
 |---|---|
-| `.Config.Domain` | 站点域名 |
-| `.Config.SiteName` | 站点名称 |
-| `.Config.SiteDescription` | 站点描述 |
-| `.Config.Avatar` | 头像地址 |
-| `.Config.Logo` | Logo 地址 |
-| `.ThemeConfig` | 主题自定义配置 |
+| `.ThemeConfig.SiteName` | 站点名称 |
+| `.ThemeConfig.SiteDescription` | 站点描述 |
+| `.ThemeConfig.Domain` | 站点域名（含协议头） |
+| `.ThemeConfig.FooterInfo` | 页脚信息（HTML，用 `safeHTML` 输出） |
+| `.ThemeConfig.Language` / `.DateFormat` / `.ShowFeatureImage` / `.PostPageSize` … | 其余内置站点设置，完整列表见 `template-variables.md` |
+| `.Site.CustomConfig.avatar` | 头像（站点头像存在 customConfig 里） |
+| `.Site.CustomConfig.<name>` | 主题自定义配置（map，点号和 `index` 都能访问） |
+| `.Site.Utils.Now` | 渲染时刻的 Unix 秒数（int64） |
+| `.SiteTitle` | 引擎拼好的页面标题（「文章标题 \| 站点名」），**只在文章页、标签页、分类页有值**，其余页面是空字符串 |
 | `.Posts` | 文章列表 |
 | `.Post` | 当前文章（文章页） |
-| `.Tags` | 所有标签 |
-| `.Tag` / `.CurrentTag` | 当前标签（标签页） |
+| `.Tags` / `.Categories` | 所有标签 / 所有分类 |
+| `.Tag` / `.Category` | 当前标签 / 当前分类（tag / category 页） |
 | `.Menus` | 导航菜单 |
-| `.Memos` | 备忘录列表 |
+| `.Memos` | 闪念列表 |
+| `.Archives` | 按年份分组的归档（`.Year` / `.Posts`） |
 | `.Pagination` | 分页信息 |
-| `.Now` | 当前时间（Go time.Time） |
+| `.CommentSetting` | 评论设置（`.ShowComment` / `.Platform` …） |
+| `.ThemePages` | `templates/pages/` 下的独立页面名列表 |
+
+> ❌ **没有** `.Config`、`.Now`、`.Links`、`.CurrentTag`、`.Config.Logo`。访问不存在的结构体字段会**直接报错**
+> （`can't evaluate field Config`），整页渲染失败。友链在 `.Site.CustomConfig.links`。
 
 ### 1.2 Actions 和 Pipelines
 
@@ -68,13 +77,13 @@ Go Templates 的核心是 **action**（`{{ }}` 内的指令）和 **pipeline**�
 
 ```go-template
 {{/* 基本 action */}}
-{{ .Config.SiteName }}
+{{ .ThemeConfig.SiteName }}
 
 {{/* pipeline：用 | 将值传入函数 */}}
 {{ .Post.Title | printf "文章: %s" }}
 
 {{/* 多级管道 */}}
-{{ .Post.Content | stripHTML | printf "摘要: %s" }}
+{{ .Post.Description | truncate 80 | printf "摘要: %s" }}
 ```
 
 ### 1.3 条件判断 (if / else if / else)
@@ -95,18 +104,18 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 {{ end }}
 
 {{/* if - else if - else */}}
-{{ if eq .Post.Status "published" }}
-  <span class="badge">已发布</span>
-{{ else if eq .Post.Status "draft" }}
-  <span class="badge badge-gray">草稿</span>
+{{ if .Post.IsTop }}
+  <span class="badge">置顶</span>
+{{ else if .Post.Categories }}
+  <span class="badge badge-gray">{{ (index .Post.Categories 0).Name }}</span>
 {{ else }}
-  <span class="badge badge-yellow">未知状态</span>
+  <span class="badge badge-yellow">未分类</span>
 {{ end }}
 
 {{/* 比较运算符都是函数 */}}
 {{ if gt (len .Posts) 0 }}有文章{{ end }}
 {{ if ne .Tag.Name "" }}标签非空{{ end }}
-{{ if le .Post.WordCount 100 }}短文{{ end }}
+{{ if le .Post.Stats.Words 100 }}短文{{ end }}
 ```
 
 ### 1.4 Range（循环）
@@ -150,11 +159,10 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 
 ```go-template
 {{/* 缩短长路径 */}}
-{{ with .Config }}
+{{ with .ThemeConfig }}
   <header>
     <h1>{{ .SiteName }}</h1>
     <p>{{ .SiteDescription }}</p>
-    <img src="{{ .Logo }}" alt="Logo">
   </header>
 {{ end }}
 
@@ -187,7 +195,11 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 </html>
 ```
 
-**组件定义（在 partials 文件中）：**
+**组件定义（在 includes 文件中）：**
+
+> Gridea Pro 会把 `templates/includes/*.html`（或 `.gohtml`）逐个加载，**模板名就是文件名去掉扩展名**：
+> `includes/post-card.html` 直接用 `{{ template "post-card" . }}` 调用，文件里不写 `define` 也可以。
+> 只有 `includes/` 目录会被加载，放在 `partials/` 里的文件 Go 引擎**找不到**。
 
 ```go-template
 {{/* 定义一个可复用的模板片段 */}}
@@ -195,7 +207,7 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 <article class="post-card">
   <h2><a href="{{ .Link }}">{{ .Title }}</a></h2>
   <time>{{ .DateFormat }}</time>
-  <p>{{ .Content | excerpt }}</p>
+  <p>{{ .Abstract }}</p>
 </article>
 {{ end }}
 
@@ -213,11 +225,11 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 {{/* $ 访问顶层数据 */}}
 {{ range .Posts }}
   {{/* 此处 . 是当前 post，用 $ 访问全局 */}}
-  <p>{{ .Title }} — 来自 {{ $.Config.SiteName }}</p>
+  <p>{{ .Title }} — 来自 {{ $.ThemeConfig.SiteName }}</p>
 {{ end }}
 
 {{/* 声明局部变量 */}}
-{{ $title := .Config.SiteName }}
+{{ $title := .ThemeConfig.SiteName }}
 <title>{{ $title }}</title>
 
 {{/* 在 range 中声明变量 */}}
@@ -241,7 +253,7 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 {{ printf "标题: %s" .Post.Title }}
 
 {{/* 多级管道 */}}
-{{ .Post.Content | stripHTML | printf "%.100s..." }}
+{{ .Post.Description | truncate 100 }}
 ```
 
 ---
@@ -254,12 +266,12 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 
 ```go-template
 {{/* 顶层：. 是整个数据对象 */}}
-{{ .Config.SiteName }}
+{{ .ThemeConfig.SiteName }}
 
 {{/* range 内部：. 变为当前遍历元素 */}}
 {{ range .Posts }}
   {{ .Title }}        {{/* . 是当前 post */}}
-  {{ $.Config.Domain }} {{/* $ 回到顶层 */}}
+  {{ $.ThemeConfig.Domain }} {{/* $ 回到顶层 */}}
 {{ end }}
 
 {{/* with 内部：. 变为 with 的参数 */}}
@@ -280,7 +292,7 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
   {{ range .Tags }}
     {{/* 此处 . 是 tag 对象 */}}
     {{/* 需要访问 config 只能用 $ */}}
-    <a href="{{ $.Config.Domain }}{{ .Link }}">{{ .Name }}</a>
+    <a href="{{ $.ThemeConfig.Domain }}{{ .Link }}">{{ .Name }}</a>
   {{ end }}
 {{ end }}
 ```
@@ -291,13 +303,13 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 
 ```go-template
 {{/* 单级管道 */}}
-{{ .Post.Date | date "2006-01-02" }}
+{{ .Post.Title | printf "《%s》" }}
 
 {{/* 多级管道 */}}
-{{ .Post.Content | stripHTML | wordCount }}
+{{ .Post.Description | truncate 120 | printf "%s" }}
 
-{{/* 管道结合条件 */}}
-{{ if .Post.Content | wordCount | gt 1000 }}
+{{/* 条件里直接用函数（gt 不是管道写法更清楚） */}}
+{{ if gt .Post.Stats.Words 1000 }}
   <span>长文</span>
 {{ end }}
 ```
@@ -327,7 +339,7 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 
 {{/* 只去除左侧空白 */}}
 <div>
-  {{- .Config.SiteName }}
+  {{- .ThemeConfig.SiteName }}
 </div>
 {{/* 输出: <div>站点名称\n</div> */}}
 ```
@@ -345,52 +357,55 @@ Go Templates **支持** `else if` 语法。条件表达式中比较运算符是*
 进入 `range` 后，`.` 变为当前遍历元素，不再是顶层数据。要访问顶层数据必须使用 `$`。
 
 ```go-template
-{{/* ❌ 错误：range 内 .Config 不存在，因为 . 已经是 post */}}
+{{/* ❌ 错误：range 内 .ThemeConfig 不存在，因为 . 已经是 post */}}
 {{ range .Posts }}
-  <h1>{{ .Config.SiteName }}</h1>
+  <h1>{{ .ThemeConfig.SiteName }}</h1>
   <h2>{{ .Title }}</h2>
 {{ end }}
 
 {{/* ✅ 正确：使用 $ 访问顶层 */}}
 {{ range .Posts }}
-  <h1>{{ $.Config.SiteName }}</h1>
+  <h1>{{ $.ThemeConfig.SiteName }}</h1>
   <h2>{{ .Title }}</h2>
 {{ end }}
 ```
 
 #### 2. nil 值访问导致 panic
 
-访问 nil 对象的属性会直接导致模板 panic 崩溃。对任何可能为空的变量都要先做判断。
+访问 nil 指针的字段会让模板报错。`.Post` 是结构体值，不会是 nil；真正可能为 nil 的是指针字段，例如 `.Post.PrevPost` / `.Post.NextPost`（最新、最旧的一篇各缺一个方向）。
 
 ```go-template
-{{/* ❌ 危险：如果 .Post 为 nil，访问 .Post.Feature 会 panic */}}
-<img src="{{ .Post.Feature }}">
+{{/* ❌ 危险：最新一篇没有 PrevPost，访问 .Title 会报 nil pointer evaluating */}}
+<a href="{{ .Post.PrevPost.Link }}">{{ .Post.PrevPost.Title }}</a>
 
-{{/* ✅ 安全：先判断再访问 */}}
-{{ if .Post }}
-  {{ if .Post.Feature }}
-    <img src="{{ .Post.Feature }}" alt="特色图片">
-  {{ end }}
+{{/* ✅ 安全：用 with 判空，块内的 . 就是 PrevPost */}}
+{{ with .Post.PrevPost }}
+  <a href="{{ .Link }}">{{ .Title }}</a>
 {{ end }}
 ```
 
-#### 3. and/or 不短路求值
+#### 3. `or` 被 Gridea Pro 覆盖，不能用来判断指针
 
-Go Templates 的 `and` 和 `or` 函数**不进行短路求值**。所有参数都会被求值，即使第一个条件已经为假。
+Go 1.18 起内置的 `and` / `or` 会短路，但 Gridea Pro 用自己的 `or` 覆盖了内置版本（`backend/internal/template/funcs.go`）。它是普通函数：参数会**全部求值**，并且用 `v != nil` 判断“有值”。nil 的指针装进 `interface{}` 后不等于 nil，所以 `or` 会把 nil 指针当成有值直接返回，`if` 再把它判为假。
 
 ```go-template
-{{/* ❌ 危险：即使 .Post 是 nil，.Post.Feature 仍然会被求值 → panic */}}
-{{ if and .Post .Post.Feature }}
-  <img src="{{ .Post.Feature }}">
+{{/* ❌ 错误：最新一篇 PrevPost 是 nil、NextPost 有值，
+       or 返回 nil 指针，整块导航都不输出 */}}
+{{ if or .Post.PrevPost .Post.NextPost }}
+  <nav class="post-nav">…</nav>
 {{ end }}
 
-{{/* ✅ 安全：使用嵌套 if */}}
-{{ if .Post }}
-  {{ if .Post.Feature }}
-    <img src="{{ .Post.Feature }}">
-  {{ end }}
+{{/* ✅ 正确：分别用 if 判断（内置 if 能正确识别 nil 指针） */}}
+{{ $nav := false }}{{ if .Post.PrevPost }}{{ $nav = true }}{{ end }}{{ if .Post.NextPost }}{{ $nav = true }}{{ end }}
+{{ if $nav }}
+  <nav class="post-nav">
+    {{ with .Post.PrevPost }}<a href="{{ .Link }}">← {{ .Title }}</a>{{ end }}
+    {{ with .Post.NextPost }}<a href="{{ .Link }}">{{ .Title }} →</a>{{ end }}
+  </nav>
 {{ end }}
 ```
+
+`or` 只适合给字符串取默认值，例如 `{{ or .Post.Feature "/images/cover.jpg" }}`。`and` 没有被覆盖，是会短路的内置版本。
 
 #### 4. 比较运算符是函数，不能用 == / != / < / >
 
@@ -400,12 +415,12 @@ Go Templates 不支持中缀运算符，所有比较必须使用函数形式。
 {{/* ❌ 语法错误：不支持 == 运算符 */}}
 {{ if .Count == 0 }}
 {{ if .Tag.Name != "" }}
-{{ if .Post.WordCount > 500 }}
+{{ if .Post.Stats.Words > 500 }}
 
 {{/* ✅ 正确：使用比较函数 */}}
 {{ if eq .Count 0 }}
 {{ if ne .Tag.Name "" }}
-{{ if gt .Post.WordCount 500 }}
+{{ if gt .Post.Stats.Words 500 }}
 ```
 
 #### 5. template 调用忘记传递上下文
@@ -420,7 +435,7 @@ Go Templates 不支持中缀运算符，所有比较必须使用函数形式。
 {{ template "header" . }}
 
 {{/* ✅ 也可以传入部分数据 */}}
-{{ template "header" .Config }}
+{{ template "header" .ThemeConfig }}
 ```
 
 #### 6. define 必须在顶层
@@ -429,7 +444,7 @@ Go Templates 不支持中缀运算符，所有比较必须使用函数形式。
 
 ```go-template
 {{/* ❌ 错误：define 不能放在 if 里 */}}
-{{ if .Config }}
+{{ if .ThemeConfig }}
   {{ define "header" }}
     <h1>{{ .SiteName }}</h1>
   {{ end }}
@@ -443,26 +458,28 @@ Go Templates 不支持中缀运算符，所有比较必须使用函数形式。
 {{ end }}
 ```
 
-#### 7. 对 map[string]interface{} 类型用点号访问
+#### 7. 把自定义配置写到 `.ThemeConfig` 上
 
-Gridea Pro 的 CustomConfig 底层是 `map[string]interface{}`，不是结构体。用点号访问会报错或返回空。
+`.ThemeConfig` 是**结构体**（ThemeConfigView），只有固定的内置字段（SiteName、Domain、PostPageSize 等）。
+主题在 config.json 里声明的 `customConfig` 项都在 `.Site.CustomConfig` 这个 **map** 里。
 
 ```go-template
-{{/* ❌ 错误：点号只能访问结构体的导出字段，不能访问 map 键 */}}
-{{ .Site.CustomConfig.showSearch }}
+{{/* ❌ 错误：ThemeConfig 没有这个字段，渲染直接报错 can't evaluate field primaryColor */}}
 {{ .ThemeConfig.primaryColor }}
 
-{{/* ✅ 正确：用 index 函数读取 map 键值 */}}
-{{ index .Site.CustomConfig "showSearch" }}
+{{/* ✅ 正确：map 键可以用点号访问 */}}
+{{ .Site.CustomConfig.primaryColor }}
+
+{{/* ✅ 也可以用 index；键名含连字符等非标识符字符时只能用 index */}}
 {{ index .Site.CustomConfig "primaryColor" }}
 
-{{/* ✅ 结合条件判断 */}}
-{{ if notEmpty (index .Site.CustomConfig "showSearch") }}
+{{/* ✅ 结合条件判断（键不存在时取到 nil，if 判断为假，不会报错） */}}
+{{ if .Site.CustomConfig.showSearch }}
   {{ template "search" . }}
 {{ end }}
 ```
 
-🔴 **Go Templates 引擎下，自定义配置的访问路径是 `.Site.CustomConfig`，需用 `index` 函数按键名取值。** 这与 Jinja2 引擎的 `theme_config.xxx` 点号访问方式完全不同。
+🔴 **Go Templates 引擎下，自定义配置的访问路径是 `.Site.CustomConfig.<name>`。** 键名大小写要和 config.json 里的 `name` 完全一致。
 
 #### 8. CustomConfig 中的 HTML/CSS 内容被自动转义
 
@@ -586,7 +603,7 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
 ```go-template
 {{ range .Posts }}
   {{/* 养成习惯：全局数据一律用 $ */}}
-  <a href="{{ $.Config.Domain }}{{ .Link }}">{{ .Title }}</a>
+  <a href="{{ $.ThemeConfig.Domain }}{{ .Link }}">{{ .Title }}</a>
 {{ end }}
 ```
 
@@ -610,15 +627,15 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
 
 ```go-template
 {{/* ❌ 冗长 */}}
-<h1>{{ .Config.SiteName }}</h1>
-<p>{{ .Config.SiteDescription }}</p>
-<img src="{{ .Config.Avatar }}">
+<h1>{{ .ThemeConfig.SiteName }}</h1>
+<p>{{ .ThemeConfig.SiteDescription }}</p>
+<p>{{ .ThemeConfig.Domain }}</p>
 
 {{/* ✅ 简洁 */}}
-{{ with .Config }}
+{{ with .ThemeConfig }}
   <h1>{{ .SiteName }}</h1>
   <p>{{ .SiteDescription }}</p>
-  <img src="{{ .Avatar }}">
+  <p>{{ .Domain }}</p>
 {{ end }}
 ```
 
@@ -677,7 +694,7 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
           {{ end }}
         </div>
         {{ if .Content }}
-          <p class="post-excerpt">{{ .Content | excerpt }}</p>
+          <p class="post-excerpt">{{ .Abstract }}</p>
         {{ end }}
       </div>
     </article>
@@ -740,14 +757,8 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
       <h1 class="post-title">{{ .Post.Title }}</h1>
       <div class="post-meta">
         <time datetime="{{ .Post.Date }}">{{ .Post.DateFormat }}</time>
-        {{ if .Post.Content }}
-          <span class="reading-time">
-            约 {{ .Post.Content | readingTime }} 分钟阅读
-          </span>
-          <span class="word-count">
-            {{ .Post.Content | wordCount }} 字
-          </span>
-        {{ end }}
+        <span class="reading-time">{{ .Post.Stats.Text }}</span>
+        <span class="word-count">{{ .Post.Stats.Words }} 字</span>
       </div>
       {{ if .Post.Tags }}
         <div class="post-tags">
@@ -769,43 +780,51 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
     </div>
 
     <footer class="post-footer">
+      {{/* 上下篇在 .Post.PrevPost / .Post.NextPost（指针，可能为 nil），不是 .Pagination */}}
       <nav class="post-nav">
-        {{ if .Pagination.Prev }}
-          <a class="nav-prev" href="{{ .Pagination.Prev }}">
-            &larr; 上一篇
-          </a>
+        {{ with .Post.PrevPost }}
+          <a class="nav-prev" href="{{ .Link }}">&larr; {{ .Title }}</a>
         {{ end }}
-        {{ if .Pagination.Next }}
-          <a class="nav-next" href="{{ .Pagination.Next }}">
-            下一篇 &rarr;
-          </a>
+        {{ with .Post.NextPost }}
+          <a class="nav-next" href="{{ .Link }}">{{ .Title }} &rarr;</a>
         {{ end }}
       </nav>
+      {{ if .Post.RelatedPosts }}
+        <section class="related-posts">
+          <h2>推荐阅读</h2>
+          <ul>
+            {{ range .Post.RelatedPosts }}
+              <li><a href="{{ .Link }}">{{ .Title }}</a></li>
+            {{ end }}
+          </ul>
+        </section>
+      {{ end }}
     </footer>
   </article>
 {{ end }}
 ```
 
-### 4.5 导航菜单（当前页高亮）
+### 4.5 导航菜单
 
 ```go-template
 <nav class="site-nav" role="navigation">
   <div class="nav-brand">
-    {{ with .Config.Logo }}
-      <a href="/">
-        <img src="{{ . }}" alt="{{ $.Config.SiteName }}" class="nav-logo">
-      </a>
-    {{ else }}
-      <a href="/" class="nav-title">{{ .Config.SiteName }}</a>
+    {{ with .Site.CustomConfig.avatar }}
+      <a href="/"><img src="{{ . }}" alt="{{ $.ThemeConfig.SiteName }}" class="nav-logo"></a>
     {{ end }}
+    <a href="/" class="nav-title">{{ .ThemeConfig.SiteName }}</a>
   </div>
   {{ if .Menus }}
     <ul class="nav-links">
       {{ range .Menus }}
         <li class="nav-item">
-          <a href="{{ .Link }}" class="nav-link">
-            {{ .Name }}
-          </a>
+          {{/* OpenType 为 "External" 时在新窗口打开 */}}
+          <a href="{{ .Link }}" class="nav-link"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+          {{ if .Children }}
+            <ul class="nav-sub">
+              {{ range .Children }}<li><a href="{{ .Link }}">{{ .Name }}</a></li>{{ end }}
+            </ul>
+          {{ end }}
         </li>
       {{ end }}
     </ul>
@@ -816,48 +835,37 @@ Go 的零值（空字符串 `""`、数字 `0`、nil、false、空切片）在 if
 ### 4.6 条件加载（根据主题配置）
 
 ```go-template
-{{/* 根据主题配置决定是否显示侧边栏 */}}
-{{ with .ThemeConfig }}
-  {{ if .ShowSidebar }}
+{{/* 主题自定义配置都在 .Site.CustomConfig（map）里 */}}
+{{ with .Site.CustomConfig }}
+  {{ if .showSidebar }}
     <aside class="sidebar">
-      {{ if .SidebarBio }}
+      {{ with .sidebarBio }}
         <div class="sidebar-bio">
-          {{ if $.Config.Avatar }}
-            <img src="{{ $.Config.Avatar }}" alt="头像" class="sidebar-avatar">
+          {{ with $.Site.CustomConfig.avatar }}
+            <img src="{{ . }}" alt="头像" class="sidebar-avatar">
           {{ end }}
-          <p>{{ .SidebarBio }}</p>
+          <p>{{ . }}</p>
         </div>
       {{ end }}
-      {{ if .ShowTagCloud }}
-        {{ if $.Tags }}
-          <div class="sidebar-tags">
-            <h4>标签</h4>
-            {{ range $.Tags }}
-              <a href="{{ .Link }}">{{ .Name }}</a>
-            {{ end }}
-          </div>
-        {{ end }}
+      {{ if and .showTagCloud $.Tags }}
+        <div class="sidebar-tags">
+          <h4>标签</h4>
+          {{ range $.Tags }}
+            <a href="{{ .Link }}">{{ .Name }}</a>
+          {{ end }}
+        </div>
       {{ end }}
     </aside>
   {{ end }}
 {{ end }}
 
-{{/* 根据配置加载自定义 CSS */}}
-{{ with .ThemeConfig.CustomCSS }}
-  <style>{{ . }}</style>
-{{ end }}
-
-{{/* 根据配置加载 Google Analytics */}}
-{{ with .ThemeConfig.GATrackingID }}
-  <script async src="https://www.googletagmanager.com/gtag/js?id={{ . }}"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', '{{ . }}');
-  </script>
+{{/* 自定义 CSS：必须用 safeCSS，否则被转义 */}}
+{{ with .Site.CustomConfig.customCSS }}
+  <style>{{ safeCSS . }}</style>
 {{ end }}
 ```
+
+> 统计代码（Google Analytics、百度统计、Plausible、Umami 等）由 Gridea Pro 的 SEO 设置统一注入，主题不需要再提供配置项。
 
 ---
 
@@ -867,8 +875,8 @@ Go Templates 提供以下内置函数：
 
 | 函数 | 说明 | 示例 |
 |---|---|---|
-| `and` | 逻辑与（不短路） | `{{ if and .A .B }}` |
-| `or` | 逻辑或（不短路） | `{{ if or .A .B }}` |
+| `and` | 逻辑与（Go 1.18 起短路） | `{{ if and .A .B }}` |
+| `or` | 被 Gridea Pro 覆盖，见下表 | |
 | `not` | 逻辑非 | `{{ if not .IsTop }}` |
 | `len` | 长度 | `{{ len .Posts }}` |
 | `index` | 索引访问 | `{{ index .Posts 0 }}` |
@@ -904,352 +912,129 @@ Go Templates 提供以下内置函数：
 <h1>{{ $first.Title }}</h1>
 
 {{/* 访问 map 类型的配置 */}}
-{{ index .ThemeConfig "customField" }}
+{{ index .Site.CustomConfig "customField" }}
 ```
 
 ---
 
 ## 6. Gridea Pro 自定义函数/Filter
 
-Gridea Pro 在内置函数基础上扩展了以下实用函数，以管道方式使用：
+Go 渲染器注册的函数以 `backend/internal/template/funcs.go` 为准，**只有下面这些**：
 
-| 函数 | 说明 | 示例 |
+| 函数 | 签名 | 示例 |
 |---|---|---|
-| `readingTime` | 估算阅读时间（分钟） | `{{ .Post.Content \| readingTime }}` |
-| `excerpt` | 提取文章摘要 | `{{ .Post.Content \| excerpt }}` |
-| `wordCount` | 统计字数 | `{{ .Post.Content \| wordCount }}` |
-| `stripHTML` | 去除 HTML 标签 | `{{ .Post.Content \| stripHTML }}` |
-| `date` | 格式化时间 | `{{ .Now \| date "2006-01-02" }}` |
-| `safeHTML` | 标记字符串为安全 HTML，不转义 | `{{ safeHTML (index .Site.CustomConfig "aboutContent") }}` |
-| `safeCSS` | 标记字符串为安全 CSS | `{{ safeCSS (index .Site.CustomConfig "customCss") }}` |
-| `safeJS` | 标记字符串为安全 JS | `{{ safeJS .SomeScript }}` |
-| `empty` | 判断值是否为空（零值） | `{{ if empty (index .Site.CustomConfig "hero") }}` |
-| `notEmpty` | 判断值是否非空 | `{{ if notEmpty (index .Site.CustomConfig "showSearch") }}` |
-| `truncate` | 截断字符串到指定长度 | `{{ truncate 200 .Post.Excerpt }}` |
+| `safeHTML` | `safeHTML string` | `{{ safeHTML .ThemeConfig.FooterInfo }}` |
+| `safeCSS` | `safeCSS string` | `{{ safeCSS .Site.CustomConfig.customCSS }}` |
+| `safeJS` | `safeJS string` | `{{ safeJS .Site.CustomConfig.customJS }}` |
+| `safeURL` | `safeURL string` | `<a href="{{ safeURL .Site.CustomConfig.rssLink }}">` |
+| `formatDate` | `formatDate time.Time format` | `{{ formatDate .Post.Date "YYYY-MM-DD" }}` |
+| `default` | `default 默认值 值` | `{{ default "#2563eb" .Site.CustomConfig.primaryColor }}` |
+| `truncate` | `truncate 长度 string` | `{{ truncate 120 .Post.Description }}` |
+| `join` | `join 分隔符 []string` | `{{ join ", " .Memo.Tags }}`（只接受 `[]string`） |
+| `empty` / `notEmpty` | 判断空字符串、空切片 | `{{ if notEmpty .Site.CustomConfig.hero }}` |
+| `or` | 返回第一个非空值（**覆盖了**内置 `or`，参数全部求值；nil 指针会被当成有值，**不要用它判断指针**，见第 3 节坑 #3） | `{{ or .Post.Feature "/images/cover.jpg" }}` |
+| `now` | 返回当前 **Unix 秒数（int64）** | 只适合做缓存参数：`main.css?v={{ now }}` |
+| `urlJoin` | `urlJoin 片段...` | `{{ urlJoin "/tag" .Tag.Slug }}` |
 
-### date 函数详解
+> ❌ **没有** `date`、`readingTime`、`wordCount`、`excerpt`、`stripHTML` 这些函数，写了会在解析阶段报
+> `function "xxx" not defined`。对应数据引擎已经算好：阅读时长 `.Post.Stats.Text` / `.Post.Stats.Minutes`，
+> 字数 `.Post.Stats.Words`，摘要 `.Post.Abstract`（HTML），纯文本描述 `.Post.Description`。
 
-Go 语言使用特殊的参考时间 `2006-01-02 15:04:05` 作为格式模板（而非 `YYYY-MM-DD`）：
+### formatDate 详解
+
+`formatDate` 第一个参数**必须是 `time.Time`**，格式可以写 `YYYY-MM-DD` 这类常见写法（会被转换成 Go 布局），也可以直接写 Go 布局：
 
 ```go-template
-{{/* Go 时间格式参考值: Mon Jan 2 15:04:05 MST 2006 */}}
-{{ .Now | date "2006-01-02" }}           {{/* 输出: 2026-02-27 */}}
-{{ .Now | date "2006年01月02日" }}        {{/* 输出: 2026年02月27日 */}}
-{{ .Now | date "01/02/2006" }}           {{/* 输出: 02/27/2026 */}}
-{{ .Now | date "2006-01-02 15:04:05" }}  {{/* 输出: 2026-02-27 14:30:00 */}}
-{{ .Now | date "Jan 2, 2006" }}          {{/* 输出: Feb 27, 2026 */}}
-
-{{/* 文章日期格式化 */}}
-{{ .Post.Date | date "2006-01-02" }}
+{{ formatDate .Post.Date "YYYY-MM-DD" }}      {{/* 2026-02-27 */}}
+{{ formatDate .Post.Date "2006年01月02日" }}   {{/* 2026年02月27日 */}}
+{{ .Post.Date.Format "Jan 2, 2006" }}         {{/* time.Time 自带的 Format 方法也能用 */}}
+{{ .Post.DateFormat }}                        {{/* 按站点日期格式已经格式化好的字符串，展示首选 */}}
 ```
 
-### 自定义函数使用示例
+🔴 `now` 返回的是 int64，`{{ formatDate now "YYYY" }}` 会报错。页脚年份没有直接可用的 time.Time，
+建议只写站点名（`&copy; {{ .ThemeConfig.SiteName }}`），或者用 `.ThemeConfig.FooterInfo` 让用户自己填。
+
+### 使用示例
 
 ```go-template
 {{/* 文章摘要卡片 */}}
 <div class="post-summary">
   <h2>{{ .Post.Title }}</h2>
-  <p class="excerpt">{{ .Post.Content | excerpt }}</p>
+  <div class="excerpt">{{ .Post.Abstract }}</div>
   <div class="meta">
-    <span>{{ .Post.Content | wordCount }} 字</span>
-    <span>约 {{ .Post.Content | readingTime }} 分钟阅读</span>
+    <span>{{ .Post.Stats.Words }} 字</span>
+    <span>{{ .Post.Stats.Text }}</span>
   </div>
 </div>
-
-{{/* 纯文本摘要用于 meta description */}}
-<meta name="description" content="{{ .Post.Content | stripHTML | printf "%.150s" }}">
 ```
+
+> meta description、Open Graph、JSON-LD 由引擎在 `</head>` 前自动注入，模板里**不要**再写，详见 `seo-and-meta.md`。
 
 ---
 
 ## 7. 完整主题模板示例
 
-以下是一个最小但完整的 Go Templates 主题结构。由于 Go Templates 没有 `extends/block`
-继承机制，我们使用 `define` + `template` 组合实现类似效果。
-
-### 目录结构
+完整、可直接运行的 Go Templates 主题见 **`assets/starters/go-templates/`**（由 `scripts/scaffold_theme.py --engine go` 生成，
+并用 Gridea Pro 的真实渲染器测过全部页面）。它的结构：
 
 ```
 my-theme/
-├── config.json
-├── templates/
-│   ├── includes/
-│   │   ├── header.html
-│   │   └── footer.html
-│   ├── index.html
-│   ├── post.html
-│   └── tag.html
-└── assets/
-    └── styles/
-        └── main.css
+├── config.json                 # "engine": "go"
+├── assets/styles/main.css
+└── templates/
+    ├── includes/               # 只有这个目录会作为组件加载，模板名 = 文件名
+    │   ├── head.html           # charset、viewport、favicon、样式、customCSS
+    │   ├── header.html
+    │   ├── footer.html
+    │   ├── pagination.html
+    │   └── post-card.html
+    ├── index.html  blog.html  post.html  archives.html
+    ├── tags.html  tag.html  categories.html  category.html
+    ├── links.html  memos.html  404.html
+    └── pages/about.html        # 独立页面 → /about/
 ```
 
-### config.json
-
-```json
-{
-  "name": "My Go Theme",
-  "version": "1.0.0",
-  "engine": "go",
-  "author": "Your Name",
-  "customConfig": [
-    {
-      "name": "ShowSidebar",
-      "label": "显示侧边栏",
-      "type": "toggle",
-      "value": true
-    },
-    {
-      "name": "FooterText",
-      "label": "页脚文字",
-      "type": "input",
-      "value": "Powered by Gridea Pro"
-    },
-    {
-      "name": "GATrackingID",
-      "label": "Google Analytics ID",
-      "type": "input",
-      "value": ""
-    }
-  ]
-}
-```
-
-### includes/header.html
+每个页面都是完整的 HTML 骨架，用 `template` 组装组件：
 
 ```go-template
-{{ define "header" }}
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{ default "zh-CN" .ThemeConfig.Language }}">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ template "title" . }}</title>
-  <meta name="description" content="{{ .Config.SiteDescription }}">
-  <link rel="stylesheet" href="/assets/styles/main.css">
-  {{ with .ThemeConfig.GATrackingID }}
-    <script async src="https://www.googletagmanager.com/gtag/js?id={{ . }}"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', '{{ . }}');
-    </script>
-  {{ end }}
+    {{ template "head" . }}
+    <title>{{ .ThemeConfig.SiteName }}</title>
 </head>
-<body>
-  <header class="site-header">
-    <div class="container">
-      <div class="header-inner">
-        {{ if .Config.Logo }}
-          <a href="/" class="site-logo">
-            <img src="{{ .Config.Logo }}" alt="{{ .Config.SiteName }}">
-          </a>
+<body class="home">
+    {{ template "header" . }}
+    <main class="site-main">
+        {{ range .Posts }}
+            {{ template "post-card" . }}   {{/* range 里的 . 是单篇文章 */}}
         {{ else }}
-          <a href="/" class="site-title">{{ .Config.SiteName }}</a>
+            <p class="empty">还没有文章</p>
         {{ end }}
-        {{ if .Menus }}
-          <nav class="site-nav">
-            <ul>
-              {{ range .Menus }}
-                <li><a href="{{ .Link }}">{{ .Name }}</a></li>
-              {{ end }}
-            </ul>
-          </nav>
-        {{ end }}
-      </div>
-    </div>
-  </header>
-  <main class="site-main">
-    <div class="container">
-{{ end }}
-```
-
-### includes/footer.html
-
-```go-template
-{{ define "footer" }}
-    </div>
-  </main>
-  <footer class="site-footer">
-    <div class="container">
-      <p>{{ .ThemeConfig.FooterText }}</p>
-      <p>&copy; {{ .Now | date "2006" }} {{ .Config.SiteName }}</p>
-    </div>
-  </footer>
+        {{ template "pagination" . }}
+    </main>
+    {{ template "footer" . }}
 </body>
 </html>
-{{ end }}
 ```
 
-### index.html（首页 / 文章列表页）
+`includes/head.html`：
 
 ```go-template
-{{ define "title" }}{{ .Config.SiteName }} - {{ .Config.SiteDescription }}{{ end }}
-
-{{ template "header" . }}
-
-<section class="post-list">
-  {{ range .Posts }}
-    {{ if not .HideInList }}
-      <article class="post-card{{ if .IsTop }} is-top{{ end }}">
-        {{ if .IsTop }}
-          <span class="top-badge">置顶</span>
-        {{ end }}
-        {{ if .Feature }}
-          <a href="{{ .Link }}" class="post-cover">
-            <img src="{{ .Feature }}" alt="{{ .Title }}" loading="lazy">
-          </a>
-        {{ end }}
-        <div class="post-body">
-          <h2 class="post-title">
-            <a href="{{ .Link }}">{{ .Title }}</a>
-          </h2>
-          <div class="post-meta">
-            <time datetime="{{ .Date }}">{{ .DateFormat }}</time>
-            {{ if .Tags }}
-              {{ range .Tags }}
-                <a href="{{ .Link }}" class="tag">#{{ .Name }}</a>
-              {{ end }}
-            {{ end }}
-          </div>
-          {{ if .Content }}
-            <p class="post-excerpt">{{ .Content | excerpt }}</p>
-          {{ end }}
-        </div>
-      </article>
-    {{ end }}
-  {{ else }}
-    <div class="empty-state">
-      <h2>暂无文章</h2>
-      <p>博主还没有发布任何文章，请稍后再来。</p>
-    </div>
-  {{ end }}
-</section>
-
-{{ if or .Pagination.Prev .Pagination.Next }}
-  <nav class="pagination">
-    {{ if .Pagination.Prev }}
-      <a href="{{ .Pagination.Prev }}" class="page-prev">&larr; 上一页</a>
-    {{ end }}
-    {{ if .Pagination.Next }}
-      <a href="{{ .Pagination.Next }}" class="page-next">下一页 &rarr;</a>
-    {{ end }}
-  </nav>
-{{ end }}
-
-{{ template "footer" . }}
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/styles/main.css">
+{{ with .Site.CustomConfig.primaryColor }}<style>:root { --color-primary: {{ safeCSS . }}; }</style>{{ end }}
+{{ with .Site.CustomConfig.customCSS }}<style>{{ safeCSS . }}</style>{{ end }}
 ```
 
-### post.html（文章详情页）
+要点：
 
-```go-template
-{{ define "title" }}{{ .Post.Title }} - {{ .Config.SiteName }}{{ end }}
-
-{{ template "header" . }}
-
-{{ if .Post }}
-  <article class="post-detail">
-    <header class="post-header">
-      <h1>{{ .Post.Title }}</h1>
-      <div class="post-meta">
-        <time datetime="{{ .Post.Date }}">{{ .Post.DateFormat }}</time>
-        {{ if .Post.Content }}
-          <span class="word-count">{{ .Post.Content | wordCount }} 字</span>
-          <span class="read-time">约 {{ .Post.Content | readingTime }} 分钟</span>
-        {{ end }}
-      </div>
-      {{ if .Post.Tags }}
-        <div class="post-tags">
-          {{ range .Post.Tags }}
-            <a href="{{ .Link }}" class="tag">#{{ .Name }}</a>
-          {{ end }}
-        </div>
-      {{ end }}
-    </header>
-
-    {{ if .Post.Feature }}
-      <figure class="post-feature">
-        <img src="{{ .Post.Feature }}" alt="{{ .Post.Title }}">
-      </figure>
-    {{ end }}
-
-    <div class="post-content markdown-body">
-      {{ .Post.Content }}
-    </div>
-
-    <footer class="post-footer">
-      <nav class="post-nav">
-        {{ if .Pagination.Prev }}
-          <a href="{{ .Pagination.Prev }}" class="nav-prev">&larr; 上一篇</a>
-        {{ end }}
-        {{ if .Pagination.Next }}
-          <a href="{{ .Pagination.Next }}" class="nav-next">下一篇 &rarr;</a>
-        {{ end }}
-      </nav>
-    </footer>
-  </article>
-{{ end }}
-
-{{ template "footer" . }}
-```
-
-### tag.html（标签页）
-
-```go-template
-{{ define "title" }}
-  {{- if .CurrentTag -}}
-    标签: {{ .CurrentTag.Name }} - {{ .Config.SiteName }}
-  {{- else -}}
-    所有标签 - {{ .Config.SiteName }}
-  {{- end -}}
-{{ end }}
-
-{{ template "header" . }}
-
-{{ if .CurrentTag }}
-  <section class="tag-page">
-    <h1 class="tag-heading">
-      标签: <span class="tag-name">{{ .CurrentTag.Name }}</span>
-      <span class="tag-count">({{ .CurrentTag.Count }} 篇)</span>
-    </h1>
-    {{ range .Posts }}
-      <article class="post-card">
-        <h2 class="post-title">
-          <a href="{{ .Link }}">{{ .Title }}</a>
-        </h2>
-        <time datetime="{{ .Date }}">{{ .DateFormat }}</time>
-      </article>
-    {{ else }}
-      <p>该标签下暂无文章。</p>
-    {{ end }}
-  </section>
-{{ else }}
-  <section class="all-tags">
-    <h1>所有标签</h1>
-    {{ range .Tags }}
-      <a href="{{ .Link }}" class="tag-item">
-        {{ .Name }} <span>({{ .Count }})</span>
-      </a>
-    {{ else }}
-      <p>暂无标签。</p>
-    {{ end }}
-  </section>
-{{ end }}
-
-{{ if or .Pagination.Prev .Pagination.Next }}
-  <nav class="pagination">
-    {{ if .Pagination.Prev }}
-      <a href="{{ .Pagination.Prev }}">&larr; 上一页</a>
-    {{ end }}
-    {{ if .Pagination.Next }}
-      <a href="{{ .Pagination.Next }}">下一页 &rarr;</a>
-    {{ end }}
-  </nav>
-{{ end }}
-
-{{ template "footer" . }}
-```
+- 页面找 `name.html`，找不到再找 `name.gohtml`；`pages/<slug>.html` 渲染到 `/<slug>/`
+- 组件调用写 `{{ template "head" . }}`，**不要**写成 `{{ template "includes/head.html" . }}`
+- 没有 `base.html` 继承；`{{ template "base" . }}` 会报 `no such template "base"`
+- 样式路径不带 `assets/` 前缀：`/styles/main.css`
 
 ---
 
@@ -1263,9 +1048,10 @@ my-theme/
 |------|-------------|--------------|
 | 模板继承 | `{% extends "base.html" %}` | 🔴 不支持。每页写完整骨架 + `{{ template "head" . }}` |
 | 内容块 | `{% block content %}...{% endblock %}` | 🔴 不支持。用 `{{ define "xxx" }}...{{ end }}` 代替 |
-| 包含组件 | `{% include "partials/header.html" %}` | `{{ template "header" . }}` 🔴 末尾必须带 `.` |
+| 包含组件 | `{% include "partials/header.html" %}` | `{{ template "header" . }}` 🔴 末尾必须带 `.`；文件放 `templates/includes/header.html` |
 | 变量输出 | `{{ post.title }}` | `{{ .Post.Title }}` 🔴 PascalCase |
-| 配置访问 | `{{ theme_config.primaryColor }}` | `{{ index .Site.CustomConfig "primaryColor" }}` 🔴 用 index |
+| 配置访问 | `{{ theme_config.primaryColor }}` | `{{ .Site.CustomConfig.primaryColor }}`（或 `index`）🔴 不是 `.ThemeConfig` |
+| 站点名 | `{{ config.siteName }}` | `{{ .ThemeConfig.SiteName }}` 🔴 没有 `.Config` |
 
 ### 循环与条件
 
@@ -1274,7 +1060,8 @@ my-theme/
 | 循环 | `{% for post in posts %}` | `{{ range .Posts }}` 🔴 `.` 变为当前元素 |
 | 循环+索引 | `{{ forloop.Counter0 }}` | `{{ range $i, $post := .Posts }}` 用 `$i` |
 | 空判断 | `{% if not posts %}` | `{{ if not .Posts }}` 或 `{{ if empty ... }}` |
-| 管道过滤 | `{{ post.excerpt\|truncatechars:200 }}` | `{{ truncate 200 .Post.Excerpt }}` 🔴 函数前置 |
+| 截断 | `{{ post.description\|truncatechars:200 }}` | `{{ truncate 200 .Post.Description }}` 🔴 函数前置 |
+| 日期 | `{{ post.dateFormat }}` | `{{ .Post.DateFormat }}` 或 `{{ formatDate .Post.Date "YYYY-MM-DD" }}` |
 | HTML 输出 | `{{ post.content\|safe }}` | `{{ .Post.Content }}` (已标记安全) 或 `{{ safeHTML .Var }}` |
 | 字符串比较 | `{% if tag.name == "tech" %}` | `{{ if eq .Tag.Name "tech" }}` 🔴 函数式比较 |
 | 长度 | `{{ posts\|length }}` | `{{ len .Posts }}` |
@@ -1291,4 +1078,4 @@ my-theme/
 ---
 
 > **提示：** Go Templates 语法严格，任何拼写错误（如字段名大小写不对）都会导致渲染失败。
-> 开发时务必结合 Gridea Pro 的预览功能实时调试。
+> 开发时用 `python scripts/render_test.py <主题目录> --gridea-pro <Gridea Pro 源码目录>` 走一遍真实渲染器。

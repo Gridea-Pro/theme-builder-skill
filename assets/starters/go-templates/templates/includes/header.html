@@ -1,0 +1,13 @@
+<header class="site-header">
+    <div class="header-inner">
+        <a class="site-logo" href="/">
+            {{ with .Site.CustomConfig.avatar }}<img src="{{ . }}" alt="logo">{{ end }}
+            <span>{{ .ThemeConfig.SiteName }}</span>
+        </a>
+        <nav class="site-nav">
+            {{ range .Menus }}
+            <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+            {{ end }}
+        </nav>
+    </div>
+</header>

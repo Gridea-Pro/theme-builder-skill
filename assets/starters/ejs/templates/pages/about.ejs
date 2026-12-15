@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<head>
+    <%- include('../includes/head') %>
+    <title>关于 | <%= themeConfig.siteName %></title>
+</head>
+<body class="about">
+    <%- include('../includes/header') %>
+
+    <main class="site-main">
+        <div class="about-page">
+            <h1 class="page-title">关于</h1>
+            <div class="about-content">
+                <% if (site.customConfig.avatar) { %><img class="about-avatar" src="<%= site.customConfig.avatar %>" alt="avatar"><% } %>
+                <p><%= themeConfig.siteDescription %></p>
+            </div>
+        </div>
+    </main>
+
+    <%- include('../includes/footer') %>
+</body>
+</html>

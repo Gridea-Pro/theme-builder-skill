@@ -4,13 +4,23 @@ Gridea Pro 主题渲染测试
 
 用法:
   python render_test.py <theme-dir> [--mock-data ./mock-data.json] [--output-dir ./test-output]
+                                    [--gridea-pro /path/to/gridea-pro]
 
 示例:
   python render_test.py ./themes/my-blog
   python render_test.py ./themes/my-blog --output-dir ./test-output
+  python render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro   # 用真实引擎渲染（推荐）
+
+两种模式:
+  - 默认：Jinja2 主题用 Python Jinja2 模拟渲染；Go / EJS 主题只做结构检查。
+  - --gridea-pro：调用 Gridea Pro 源码里的真实模板渲染器（需要本机装有 Go），
+    三种引擎都完整渲染模板。只测模板渲染，不走引擎的 HTML 后处理，
+    所以 SEO 注入、pages/ 的 description 接管不在测试范围内。
+    运行时会在 <源码>/backend/cmd/ 下临时建一个目录，结束后删除。
+    这个模式还会检查文章页的上一篇 / 下一篇链接有没有输出。
 
 依赖:
-  pip install jinja2
+  pip install jinja2（默认模式）；Go 1.26+ 和 Gridea Pro 源码（--gridea-pro 模式）
 """
 
 import argparse
@@ -69,7 +79,7 @@ def load_mock_data(mock_data_path, theme_dir):
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 print(f"  {_C['G']}✅{_C['0']} 加载 mock 数据: {path}")
-                return data
+                return data, path
             except json.JSONDecodeError as e:
                 print(f"  {_C['R']}❌{_C['0']} mock 数据 JSON 解析失败 ({path}): {e}")
                 sys.exit(1)
@@ -82,6 +92,37 @@ def load_mock_data(mock_data_path, theme_dir):
 # ---------------------------------------------------------------------------
 # Engine detection
 # ---------------------------------------------------------------------------
+
+def guess_engine_from_files(theme_dir):
+    """按 render/factory.go 的规则，从 templates/ 根目录的文件猜引擎。
+
+    .html 的嗅探和引擎一样：只看每个文件前 8KB，匹配 {%[-\\s]*[A-Za-z_]。
+    """
+    templates_dir = os.path.join(theme_dir, "templates")
+    try:
+        names = [n for n in os.listdir(templates_dir) if os.path.isfile(os.path.join(templates_dir, n))]
+    except OSError:
+        return "ejs"
+    exts = {os.path.splitext(n)[1].lower() for n in names}
+    if ".ejs" in exts:
+        return "ejs"
+    if ".jinja2" in exts or ".j2" in exts:
+        return "jinja2"
+    if ".gohtml" in exts:
+        return "go"
+    htmls = [n for n in names if n.lower().endswith(".html")]
+    if htmls:
+        for n in htmls:
+            try:
+                with open(os.path.join(templates_dir, n), "rb") as f:
+                    head = f.read(8 * 1024)
+                if re.search(rb"\{%[-\s]*[A-Za-z_]", head):
+                    return "jinja2"
+            except OSError:
+                pass
+        return "go"
+    return "ejs"
+
 
 def detect_engine(theme_dir):
     """Read config.json and return engine type."""
@@ -96,10 +137,18 @@ def detect_engine(theme_dir):
         print(f"  {_C['R']}❌{_C['0']} config.json 解析失败: {e}")
         sys.exit(1)
 
-    engine = config.get("engine")
-    if engine not in ("jinja2", "go", "ejs"):
-        print(f"  {_C['R']}❌{_C['0']} config.json 中 engine 值无效: '{engine}'")
-        sys.exit(1)
+    raw = str(config.get("engine") or config.get("templateEngine") or "").strip().lower()
+    aliases = {"go": "go", "gotemplate": "go", "gotemplates": "go", "ejs": "ejs",
+               "jinja2": "jinja2", "jinja": "jinja2", "j2": "jinja2"}
+    if not raw:
+        engine = guess_engine_from_files(theme_dir)
+        print(f"  {_C['Y']}⚠️{_C['0']}  config.json 没有写 engine，按模板文件推断为 {engine}（和 Gridea Pro 的规则一致）。建议显式写上 engine")
+        return engine
+    engine = aliases.get(raw)
+    if engine is None:
+        engine = guess_engine_from_files(theme_dir)
+        print(f"  {_C['Y']}⚠️{_C['0']}  config.json 中 engine 值无效: '{raw}'（应为 jinja2 / go / ejs）。"
+              f"Gridea Pro 会忽略它、按模板文件推断，这里同样推断为 {engine}；validate_syntax.py 会把它报为错误")
     return engine
 
 
@@ -115,7 +164,7 @@ def collect_templates(theme_dir):
         return result
     for root, _dirs, files in os.walk(templates_dir):
         for fname in sorted(files):
-            if fname.endswith((".html", ".ejs", ".tmpl")):
+            if fname.endswith((".html", ".ejs", ".gohtml", ".jinja2", ".j2")):
                 fpath = os.path.join(root, fname)
                 rel = os.path.relpath(fpath, templates_dir)
                 result[rel] = fpath
@@ -174,6 +223,9 @@ def pongo2_to_jinja2(content):
     content = re.sub(r"\{%\s*ifchanged\b.*?%\}", "{% if true %}", content)
     content = re.sub(r"\{%\s*endifchanged\s*%\}", "{% endif %}", content)
 
+    # Pongo2（Django 风格）的 {% for %}…{% empty %} 对应 Jinja2 的 {% for %}…{% else %}
+    content = re.sub(r"\{%(-?)\s*empty\s*(-?)%\}", r"{%\1 else \2%}", content)
+
     return content
 
 
@@ -192,105 +244,91 @@ def _parse_now(raw):
     return raw
 
 
+def _visible(posts):
+    return [p for p in posts if not p.get("hideInList")]
+
+
+def _archives(posts):
+    """按年份分组，键为大写 Year / Posts（ArchiveYearView 没有 json tag，JSON 化后保留 Go 字段名）。"""
+    groups, order = {}, []
+    for p in posts:
+        y = str(p.get("date", ""))[:4] or "0000"
+        if y not in groups:
+            groups[y] = []
+            order.append(y)
+        groups[y].append(p)
+    return [{"Year": int(y) if y.isdigit() else y, "Posts": groups[y]} for y in sorted(order, reverse=True)]
+
+
 def build_context(mock_data, template_name):
     """
-    Build the appropriate template context based on template name.
-    Different templates need different context variables.
+    复刻 Gridea Pro jinja2_renderer.buildContext（backend/internal/render/jinja2_renderer.go）。
+
+    mock 数据是 TemplateData 的 JSON（themeConfig / site / posts / ...），这里按引擎的规则组装：
+    - theme_config = 内置站点字段 + site.customConfig（同名时内置字段优先）
+    - site / config = {customConfig, utils} + theme_config 的键（同名不覆盖）+ posts/tags/categories/menus 别名
+    - links = site.customConfig.links；now 是 time.Time（这里是 datetime）
+    - Jinja2 上下文里没有 siteTitle
     """
-    # Base context available to all templates
-    # 复刻 Gridea Pro jinja2_renderer.buildContext 的友链注入：
-    # 真实运行时把 customConfig.links 同时暴露为顶层 `links` 变量和 `theme_config.links`，
-    # 主题既可以写 {% for l in links %} 也可以写 {% for l in theme_config.links %}。
-    # 字段为 siteName / siteLink / description / avatar（见 backend/internal/engine/data_builder.go）。
-    links_data = mock_data.get("links", mock_data.get("friends", []))
-    theme_config = dict(mock_data.get("theme_config", {}))  # 浅拷贝，避免污染 mock_data
-    if "links" not in theme_config:
-        theme_config["links"] = links_data
+    theme_config = dict(mock_data.get("themeConfig", {}))
+    site_src = mock_data.get("site", {}) or {}
+    custom = dict(site_src.get("customConfig", {}) or {})
+    for k, v in custom.items():
+        theme_config.setdefault(k, v)
+
+    site = {"customConfig": custom, "utils": dict(site_src.get("utils", {}) or {})}
+    for k, v in theme_config.items():
+        site.setdefault(k, v)
+
+    posts = list(mock_data.get("posts", []))
+    tag = mock_data.get("tag", {}) or {}
+    category = mock_data.get("category", {}) or {}
 
     ctx = {
-        "config": mock_data.get("config", {}),
+        "site": site,
+        "config": site,
         "theme_config": theme_config,
-        "menus": mock_data.get("menus", []),
+        "post": {},
+        "posts": posts,
         "tags": mock_data.get("tags", []),
-        "posts": mock_data.get("posts", []),
+        "categories": mock_data.get("categories", []),
+        "menus": mock_data.get("menus", []),
         "memos": mock_data.get("memos", []),
-        "links": links_data,
-        "pagination": mock_data.get("pagination", {"prev": "", "next": ""}),
+        "archives": [],
+        "theme_pages": mock_data.get("themePages", []),
+        "links": custom.get("links", []),
+        "pagination": mock_data.get("pagination", {}),
+        "commentSetting": mock_data.get("commentSetting", {}),
+        "current_tag": tag, "tag": tag, "currentTag": tag,
+        "category": category, "current_category": category, "currentCategory": category,
         "now": _parse_now(mock_data.get("now", "2026-02-28T15:30:00+08:00")),
     }
+    site["posts"] = ctx["posts"]
+    site["tags"] = ctx["tags"]
+    site["categories"] = ctx["categories"]
+    site["menus"] = ctx["menus"]
 
-    # Template-specific context
-    basename = os.path.basename(template_name).replace(".html", "")
+    basename = os.path.splitext(template_name.replace(os.sep, "/"))[0]
 
     if basename == "post":
-        # Use the first post as the current post, or a placeholder
-        posts = mock_data.get("posts", [])
         ctx["post"] = posts[0] if posts else {
-            "title": "测试文章",
-            "content": "<p>测试内容</p>",
-            "date": "2026-01-01",
-            "dateFormat": "2026年01月01日",
-            "link": "/post/test/",
-            "tags": [],
-            "feature": "",
-            "isTop": False,
-            "hideInList": False,
-            "fileName": "test",
+            "title": "测试文章", "content": "<p>测试内容</p>", "date": "2026-01-01T00:00:00+08:00",
+            "dateFormat": "2026年01月01日", "link": "/post/test/", "tags": [], "categories": [],
+            "feature": "", "isTop": False, "hideInList": False, "fileName": "test",
+            "stats": {"words": 0, "minutes": 1, "text": "1 分钟阅读"}, "relatedPosts": [],
         }
-
+    elif basename in ("index", "blog"):
+        ctx["posts"] = _visible(posts)
+    elif basename == "archives":
+        ctx["posts"] = _visible(posts)
+        ctx["archives"] = _archives(ctx["posts"])
     elif basename == "tag":
-        ctx["current_tag"] = mock_data.get("current_tag", mock_data.get("tag", {
-            "name": "测试", "slug": "test", "link": "/tag/test/", "count": 1,
-        }))
-        ctx["tag"] = ctx["current_tag"]
-        # Filter posts to those with this tag
-        tag_name = ctx["current_tag"].get("name", "")
-        ctx["posts"] = [
-            p for p in ctx["posts"]
-            if any(t.get("name") == tag_name for t in p.get("tags", []))
-        ]
-
+        ctx["posts"] = [p for p in _visible(posts)
+                        if any(t.get("slug") == tag.get("slug") or t.get("name") == tag.get("name")
+                               for t in p.get("tags", []))]
     elif basename == "category":
-        # 复刻 Gridea Pro 真实运行时：渲染 category.html 时 `category` 是当前分类
-        # （CategoryView { Name, Slug, Link, Count }），`posts` 是该分类下的文章；
-        # 全局 `categories` 数组在引擎里**不存在**，所以这里也不注入。
-        ctx["category"] = mock_data.get("category", {
-            "name": "示例分类", "slug": "sample", "link": "/category/sample/", "count": 1,
-        })
-        cat_name = ctx["category"].get("name", "")
-        ctx["posts"] = [
-            p for p in ctx["posts"]
-            if any(c.get("name") == cat_name for c in p.get("categories", []))
-        ] or ctx["posts"]  # 兜底：mock 里没文章带这个分类时不让模板崩
-
-    elif basename in ("archives", "blog", "index"):
-        # Filter out hidden posts for list pages
-        if basename != "archives":
-            ctx["posts"] = [p for p in ctx["posts"] if not p.get("hideInList")]
-        else:
-            # 按年份分组注入 archives —— 键为大写 Year / Posts，
-            # 对齐真实引擎（ArchiveYearView 无 json tag，JSON 化后保留 Go 字段名）
-            groups, order = {}, []
-            for p_item in ctx["posts"]:
-                y = str(p_item.get("date", ""))[:4] or "0000"
-                if y not in groups:
-                    groups[y] = []
-                    order.append(y)
-                groups[y].append(p_item)
-            ctx["archives"] = [
-                {"Year": int(y) if y.isdigit() else y, "Posts": groups[y]}
-                for y in sorted(order, reverse=True)
-            ]
-
-    elif basename == "about":
-        pass  # config is enough
-
-    elif basename == "links":
-        # links / theme_config.links 已在 base ctx 中注入，无需特殊处理
-        pass
-
-    elif basename == "memos":
-        pass  # memos already in ctx
+        ctx["posts"] = [p for p in _visible(posts)
+                        if any(c.get("slug") == category.get("slug") for c in p.get("categories", []))]
 
     return ctx
 
@@ -431,8 +469,8 @@ def render_jinja2(theme_dir, templates, mock_data, output_dir):
     env.filters["lower"] = lambda v: str(v or "").lower()
 
     results = {}
-    # Templates to render (skip partials — they are included)
-    renderable = {k: v for k, v in templates.items() if not k.startswith("partials/")}
+    # 只渲染引擎会调用的页面模板（组件和布局文件由页面引用）
+    renderable = {k: v for k, v in templates.items() if _is_page_template(k)}
 
     for rel_name in sorted(renderable.keys()):
         result = {"status": None, "error": None, "output_file": None, "warnings": []}
@@ -478,7 +516,8 @@ def render_jinja2(theme_dir, templates, mock_data, output_dir):
 def render_go(theme_dir, templates, mock_data, output_dir):
     """Attempt to render Go templates. Falls back to structural checks."""
     results = {}
-    renderable = {k: v for k, v in templates.items() if not k.startswith("partials/")}
+    renderable = {k: v for k, v in templates.items() if _is_page_template(k)}
+    print(f"  {_C['Y']}⚠️{_C['0']}  Go 主题只做结构检查；要完整渲染请加 --gridea-pro <Gridea Pro 源码目录>")
 
     # Check if Go is available
     go_available = False
@@ -543,7 +582,8 @@ def render_go(theme_dir, templates, mock_data, output_dir):
 def render_ejs(theme_dir, templates, mock_data, output_dir):
     """Attempt to render EJS templates via Node.js. Falls back to structural checks."""
     results = {}
-    renderable = {k: v for k, v in templates.items() if not k.startswith("partials/")}
+    renderable = {k: v for k, v in templates.items() if _is_page_template(k)}
+    print(f"  {_C['Y']}⚠️{_C['0']}  EJS 主题只做结构检查；要完整渲染请加 --gridea-pro <Gridea Pro 源码目录>")
 
     # Check if Node.js and ejs are available
     node_available = False
@@ -614,6 +654,99 @@ def render_ejs(theme_dir, templates, mock_data, output_dir):
     return results
 
 
+# 引擎会调用的页面模板名（backend/internal/engine/page_renderer.go 和 theme_pages.go）
+ENGINE_PAGES = {"index", "blog", "post", "archives", "tags", "tag", "categories",
+                "category", "links", "memos", "404"}
+
+
+def _is_page_template(rel_name):
+    name = os.path.splitext(rel_name.replace(os.sep, "/"))[0]
+    return name in ENGINE_PAGES or name.startswith("pages/")
+
+
+# ---------------------------------------------------------------------------
+# Real engine renderer (--gridea-pro)
+# ---------------------------------------------------------------------------
+
+HARNESS_TEMPLATE = os.path.join(SCRIPT_DIR, "engine_harness.go.tmpl")
+
+
+def check_post_nav(results, mock_data):
+    """文章页用的是第一篇文章：它的上一篇 / 下一篇链接应该出现在输出里。
+
+    只看报错拦不住“导航整块消失”这类静默错误（比如 Go 里用 or 判断 nil 指针）。
+    """
+    item = results.get("post")
+    posts = (mock_data or {}).get("posts") or []
+    if not item or item["status"] == "FAIL" or not posts or not item.get("output_file"):
+        return
+    with open(item["output_file"], "r", encoding="utf-8") as f:
+        html = f.read()
+    for key, label in (("prevPost", "上一篇"), ("nextPost", "下一篇")):
+        link = (posts[0].get(key) or {}).get("link")
+        # 内置 mock 里第一篇的推荐阅读不含它的上一篇 / 下一篇，链接没出现就是导航没输出
+        if link and link not in html:
+            item["warnings"].append(f"文章页没有输出{label}链接 {link}（检查上下篇导航的判断条件）")
+            item["status"] = "WARN"
+
+
+def render_with_engine(theme_dir, mock_path, output_dir, gridea_pro_dir):
+    """把 engine_harness.go.tmpl 临时放进 Gridea Pro 源码，用真实渲染器渲染全部页面。"""
+    gridea_pro_dir = os.path.abspath(os.path.expanduser(gridea_pro_dir))
+    if not os.path.isfile(os.path.join(gridea_pro_dir, "go.mod")) or \
+            not os.path.isdir(os.path.join(gridea_pro_dir, "backend", "internal", "render")):
+        print(f"  {_C['R']}❌{_C['0']} {gridea_pro_dir} 不是 Gridea Pro 源码目录（找不到 go.mod 或 backend/internal/render）")
+        sys.exit(1)
+    if shutil.which("go") is None:
+        print(f"  {_C['R']}❌{_C['0']} 没有找到 go 命令，--gridea-pro 模式需要安装 Go")
+        sys.exit(1)
+
+    harness_dir = os.path.join(gridea_pro_dir, "backend", "cmd", f"themetest{os.getpid()}")
+    os.makedirs(harness_dir, exist_ok=False)
+    try:
+        shutil.copyfile(HARNESS_TEMPLATE, os.path.join(harness_dir, "main.go"))
+        rel_pkg = "./" + os.path.relpath(harness_dir, gridea_pro_dir).replace(os.sep, "/")
+        proc = subprocess.run(
+            ["go", "run", rel_pkg, theme_dir, os.path.abspath(mock_path), os.path.abspath(output_dir)],
+            cwd=gridea_pro_dir, capture_output=True, text=True, timeout=900,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"  {_C['R']}❌{_C['0']} 真实引擎渲染超过 15 分钟没有结束，已停止。第一次运行要编译 Gridea Pro，可以先在源码目录跑一次 go build ./... 再试")
+        sys.exit(1)
+    finally:
+        shutil.rmtree(harness_dir, ignore_errors=True)
+
+    if proc.returncode != 0:
+        print(f"  {_C['R']}❌{_C['0']} 真实引擎渲染程序运行失败:\n{proc.stderr.strip()}")
+        sys.exit(1)
+    for line in proc.stderr.splitlines():
+        if line.startswith("engine:"):
+            print(f"  {_C['G']}✅{_C['0']} Gridea Pro 识别的引擎: {line.split(':', 1)[1].strip()}")
+
+    results = {}
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        item = json.loads(line)
+        result = {"status": None, "error": None, "output_file": item.get("output"), "warnings": []}
+        if not item.get("ok"):
+            result["status"] = "FAIL"
+            result["error"] = item.get("error", "未知错误")
+        else:
+            with open(item["output"], "r", encoding="utf-8") as f:
+                html = f.read()
+            result["warnings"] = check_rendered_html(html, item["page"] + ".html")
+            if "EJS Error" in html:
+                result["warnings"].append("输出中包含 EJS Error")
+            result["status"] = "WARN" if result["warnings"] else "PASS"
+        results[item["page"]] = result
+    if not results:
+        print(f"  {_C['R']}❌{_C['0']} 引擎没有渲染出任何页面：请确认页面模板的文件名和扩展名（EJS 必须是 .ejs）")
+        sys.exit(1)
+    return results
+
+
 # ---------------------------------------------------------------------------
 # Output HTML checker
 # ---------------------------------------------------------------------------
@@ -623,12 +756,7 @@ def check_rendered_html(html, template_name):
     warnings = []
 
     # Skip checks for partials and non-full-page templates
-    full_page_templates = ["index.html", "post.html", "archives.html", "tags.html",
-                           "tag.html", "about.html", "links.html", "blog.html",
-                           "memos.html", "404.html"]
-    basename = os.path.basename(template_name)
-
-    if basename in full_page_templates:
+    if _is_page_template(template_name):
         # Check for basic HTML structure
         if "<html" not in html.lower():
             warnings.append("输出缺少 <html> 标签")
@@ -739,6 +867,10 @@ def main():
               4. 检查输出 HTML 的完整性
               5. 保存渲染结果到输出目录
 
+            --gridea-pro 模式:
+              把 scripts/engine_harness.go.tmpl 临时放进 Gridea Pro 源码的 backend/cmd/，
+              用 go run 调用真实渲染器，跑完即删除。三种引擎都完整渲染。
+
             Jinja2 引擎说明:
               使用 Python Jinja2 库渲染，自动将 Pongo2 语法 (冒号参数)
               转换为 Jinja2 语法 (括号参数)。部分 Pongo2 专属特性可能
@@ -748,6 +880,7 @@ def main():
               python render_test.py ./themes/my-blog
               python render_test.py ./themes/my-blog --mock-data ./custom-data.json
               python render_test.py ./themes/my-blog --output-dir ./test-output
+              python render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro
         """),
     )
     parser.add_argument(
@@ -763,6 +896,13 @@ def main():
         "--output-dir",
         default=None,
         help="渲染输出目录 (默认: <theme-dir>/test-output)",
+    )
+    parser.add_argument(
+        "--gridea-pro",
+        default=None,
+        help="Gridea Pro 源码目录；指定后用真实模板渲染器渲染（需要 Go）。"
+             "运行时会在 <源码>/backend/cmd/ 下临时建一个 themetest<进程号> 目录，结束后删除；"
+             "进程被强行终止时可能残留，手动删掉即可",
     )
 
     args = parser.parse_args()
@@ -782,7 +922,7 @@ def main():
     print(f"{'─' * 40}")
 
     # Load mock data
-    mock_data = load_mock_data(args.mock_data, theme_dir)
+    mock_data, mock_path = load_mock_data(args.mock_data, theme_dir)
 
     # Detect engine
     engine = detect_engine(theme_dir)
@@ -804,8 +944,12 @@ def main():
         "ejs": render_ejs,
     }
 
-    renderer = renderers[engine]
-    results = renderer(theme_dir, templates, mock_data, output_dir)
+    if args.gridea_pro:
+        results = render_with_engine(theme_dir, mock_path, output_dir, args.gridea_pro)
+        check_post_nav(results, mock_data)
+    else:
+        renderer = renderers[engine]
+        results = renderer(theme_dir, templates, mock_data, output_dir)
 
     # Report
     fail_count = print_report(engine, results, output_dir)
