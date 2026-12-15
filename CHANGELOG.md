@@ -6,6 +6,18 @@
 
 ### Fixed / Changed
 
+**2026-12-15 · 校验脚本和参考主题补齐（对照 Gridea Pro 自带主题的问题）**
+
+- **Pongo2 否定包含的写法改正**：`not "about" in post.link` 会被解析为 `(not "about") in post.link`，恒为假且不报错（Gridea Pro 自带的 amore-jinja2 因此丢了文章页导航和标签）。`SKILL.md` 关键规则 11 和 `jinja2-guide.md` 原来推荐的正是这个写法，现在都改为 `not ("about" in post.link)`；`validate_syntax.py` 把不加括号的写法报为错误。已在 v1.4.0 真实引擎里验证。
+- **跨行标签不再报警告**：v1.4.0 的引擎能正常解析跨行的 `{% %}` 和 `{{ }}`，`validate_syntax.py` 去掉了这条警告，`jinja2-guide.md` 的差异 10 和踩坑 2 相应改写。
+- **validate_syntax.py**：
+  - config.json 没写 `engine`（或写错）时按 Gridea Pro 的规则从模板文件推断引擎，逐文件检查照常进行；以前会跳过全部逐文件检查，重复的 description 之类都查不出来。
+  - 模板自己 `{% set siteTitle %}` 时不再报 siteTitle；`.content` 接了 `striptags`、`truncatechars` 等转成纯文本的过滤器时不再要求 `|safe`。
+- **参考主题（三种引擎）**：config.json 里的 `enableDarkMode`、`socialGithub`、`socialTwitter`、`footerSlogan`、`customJS` 原来声明了却没用到，现在都接上：深色模式跟随系统（`<html class="dark-mode-auto">` + CSS 变量），页脚显示标语和社交链接，`customJS` 放在页面末尾（Go 用 `safeJS`）。顶部导航支持一级子菜单（`menu.children`）。`SKILL.md` 规则 18 补上 safeJS。
+- **mock-data.json**：「归档」菜单带两个子菜单，用来测子菜单渲染。
+- **render_test.py**：`check_post_nav` 的说明里写明它的局限（链接在页面别处出现时查不出导航缺失）。
+- **`assets/starters/`** 用新脚手架重新生成。
+
 **2026-12-15 · 对齐 Gridea Pro 最新代码（Go / EJS 脚手架修复、新功能补齐）**
 
 逐项对照 Gridea Pro 的 `backend/internal/template/types.go`、`backend/internal/render/*`、`backend/internal/engine/*` 和 `CustomSetting.vue` 核对，并用真实渲染器验证。

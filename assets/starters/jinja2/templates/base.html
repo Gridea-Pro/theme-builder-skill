@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ theme_config.language|default:"zh-CN" }}">
+<html lang="{{ theme_config.language|default:"zh-CN" }}"{% if theme_config.enableDarkMode %} class="dark-mode-auto"{% endif %}>
 <head>
     {% include "partials/head.html" %}
     <title>{% block title %}{{ theme_config.siteName }}{% endblock %}</title>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}"{{ if .Site.CustomConfig.enableDarkMode }} class="dark-mode-auto"{{ end }}>
 <head>
     {{ template "head" . }}
     <title>{{ .Tag.Name }} | {{ .ThemeConfig.SiteName }}</title>

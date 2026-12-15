@@ -158,7 +158,7 @@ python scripts/render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro --m
 8. **post.date 是 RFC3339 字符串，禁用 `|date:` 过滤器**——Jinja2 上下文经 JSON 序列化，`post.date` / `updatedAt` / `createdAt` 都是字符串，接 `|date:` 会报错**整页降级**。展示用 `post.dateFormat`，相对时间用 `|relative`，`datetime` 属性直接输出；只有 `now` 是真 time.Time 可用 `|date:`
 9. **include 路径始终相对于 templates/ 根目录**——正确：`{% include "partials/header.html" %}`，不是相对于当前文件路径
 10. **输出 HTML 内容必须用 safe 过滤器**——`{{ post.content|safe }}`，否则 HTML 会被转义
-11. **不等判断必须用 `!=`**——`{% if not x == y %}` 会被解析为 `{% if (not x) == y %}`，恒 false 且**不报错**（症状：整个 if 块凭空消失）
+11. **`not` 只绑定紧跟的一个值**——不等判断用 `!=`：`{% if not x == y %}` 会被解析为 `{% if (not x) == y %}`；否定包含加括号：`{% if not ("about" in post.link) %}`，不加括号的 `not "about" in post.link` 同样恒 false。两者都**不报错**（症状：整个 if 块凭空消失）；`x not in y` 则直接解析失败
 12. **archives 分组键是大写**——`{{ group.Year }}` / `{% for post in group.Posts %}`，小写静默取空（三种引擎都一样）
 13. **theme_config 数字比较先 `|to_int`**——GUI 保存的数字可能是字符串，`{% if loop.index <= theme_config.count|default:8|to_int %}`
 14. **customConfig 不要和内置字段同名**——`theme_config` 合并时内置字段优先，`siteName`、`showFeatureImage`、`postPageSize` 这类同名项永远读不到用户填的值
@@ -168,7 +168,7 @@ python scripts/render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro --m
 15. **访问嵌套字段前必须判空**——`{{ with .Post.PrevPost }}{{ .Title }}{{ end }}`，指针为 nil 时直接访问会报错
 16. **只能用真实存在的字段和函数**——模板拿到的是 `TemplateData` 结构体：`.ThemeConfig.SiteName`（不是 `.Config.SiteName`），没有 `.Now`、`.Links`；函数只有 safeHTML、safeCSS、safeJS、safeURL、formatDate、default、truncate、join、empty、notEmpty、or、now、urlJoin，没有 date、readingTime、excerpt。`now` 返回 int64，`formatDate now` 会报错
 17. **自定义配置在 `.Site.CustomConfig`**——它是 map，点号（`.Site.CustomConfig.showSearch`）和 `index` 都能用；`.ThemeConfig.showSearch` 会报 `can't evaluate field`
-18. **CustomConfig 中的 HTML/CSS 内容必须用 safeHTML/safeCSS**——否则被自动转义为纯文本
+18. **CustomConfig 中的 HTML/CSS/JS 内容必须用 safeHTML/safeCSS/safeJS**——否则被自动转义为纯文本（JS 不用 safeJS 会被转成一个带引号的字符串，脚本不会执行）
 19. **组件放 `templates/includes/`，按文件名调用**——`includes/header.html` 用 `{{ template "header" . }}`，末尾必须带 `.`；`partials/` 目录不会被加载，`{{ template "partials/header.html" . }}` 也找不到
 20. **没有模板继承**——不支持 extends/block，每个页面写完整骨架 + template 组件组装
 

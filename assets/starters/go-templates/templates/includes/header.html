@@ -6,7 +6,18 @@
         </a>
         <nav class="site-nav">
             {{ range .Menus }}
+            {{ if .Children }}
+            <div class="nav-item">
+                <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+                <div class="nav-sub">
+                    {{ range .Children }}
+                    <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+                    {{ end }}
+                </div>
+            </div>
+            {{ else }}
             <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+            {{ end }}
             {{ end }}
         </nav>
     </div>

@@ -1,6 +1,14 @@
 <footer class="site-footer">
     <div class="footer-inner">
+        <% if (site.customConfig.footerSlogan) { %><p class="footer-slogan"><%= site.customConfig.footerSlogan %></p><% } %>
         <p class="footer-copyright">&copy; <%= new Date(site.utils.now * 1000).getFullYear() %> <%= themeConfig.siteName %></p>
         <% if (themeConfig.footerInfo) { %><p class="footer-info"><%- themeConfig.footerInfo %></p><% } %>
+        <% if (site.customConfig.socialGithub || site.customConfig.socialTwitter) { %>
+        <p class="footer-social">
+            <% if (site.customConfig.socialGithub) { %><a href="<%= site.customConfig.socialGithub %>" target="_blank" rel="noopener">GitHub</a><% } %>
+            <% if (site.customConfig.socialTwitter) { %><a href="<%= site.customConfig.socialTwitter %>" target="_blank" rel="noopener">Twitter</a><% } %>
+        </p>
+        <% } %>
     </div>
 </footer>
+<% if (site.customConfig.customJS) { %><script><%- site.customConfig.customJS %></script><% } %>

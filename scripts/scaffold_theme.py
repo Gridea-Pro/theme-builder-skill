@@ -48,7 +48,7 @@ JINJA2_TEMPLATES = {}
 
 JINJA2_TEMPLATES["base"] = _d("""\
     <!DOCTYPE html>
-    <html lang="{{ theme_config.language|default:"zh-CN" }}">
+    <html lang="{{ theme_config.language|default:"zh-CN" }}"{% if theme_config.enableDarkMode %} class="dark-mode-auto"{% endif %}>
     <head>
         {% include "partials/head.html" %}
         <title>{% block title %}{{ theme_config.siteName }}{% endblock %}</title>
@@ -367,7 +367,18 @@ JINJA2_TEMPLATES["partials/header"] = _d("""\
             </a>
             <nav class="site-nav">
                 {% for menu in menus %}
+                    {% if menu.children %}
+                    <div class="nav-item">
+                        <a class="nav-link" href="{{ menu.link }}"{% if menu.openType == "External" %} target="_blank" rel="noopener"{% endif %}>{{ menu.name }}</a>
+                        <div class="nav-sub">
+                            {% for child in menu.children %}
+                            <a class="nav-link" href="{{ child.link }}"{% if child.openType == "External" %} target="_blank" rel="noopener"{% endif %}>{{ child.name }}</a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% else %}
                     <a class="nav-link" href="{{ menu.link }}"{% if menu.openType == "External" %} target="_blank" rel="noopener"{% endif %}>{{ menu.name }}</a>
+                    {% endif %}
                 {% endfor %}
             </nav>
         </div>
@@ -377,12 +388,20 @@ JINJA2_TEMPLATES["partials/header"] = _d("""\
 JINJA2_TEMPLATES["partials/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
+            {% if theme_config.footerSlogan %}<p class="footer-slogan">{{ theme_config.footerSlogan }}</p>{% endif %}
             <p class="footer-copyright">&copy; {{ now|date:"2006" }} {{ theme_config.siteName }}</p>
             {% if theme_config.footerInfo %}
             <p class="footer-info">{{ theme_config.footerInfo|safe }}</p>
             {% endif %}
+            {% if theme_config.socialGithub or theme_config.socialTwitter %}
+            <p class="footer-social">
+                {% if theme_config.socialGithub %}<a href="{{ theme_config.socialGithub }}" target="_blank" rel="noopener">GitHub</a>{% endif %}
+                {% if theme_config.socialTwitter %}<a href="{{ theme_config.socialTwitter }}" target="_blank" rel="noopener">Twitter</a>{% endif %}
+            </p>
+            {% endif %}
         </div>
     </footer>
+    {% if theme_config.customJS %}<script>{{ theme_config.customJS|safe }}</script>{% endif %}
 """)
 
 JINJA2_TEMPLATES["partials/pagination"] = _d("""\
@@ -427,7 +446,7 @@ JINJA2_TEMPLATES["partials/post-card"] = _d("""\
 
 GO_PAGE_SHELL = """\
 <!DOCTYPE html>
-<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}">
+<html lang="{{ with .ThemeConfig.Language }}{{ . }}{{ else }}zh-CN{{ end }}"{{ if .Site.CustomConfig.enableDarkMode }} class="dark-mode-auto"{{ end }}>
 <head>
     {{ template "head" . }}
     <title>%(title)s</title>
@@ -653,7 +672,18 @@ GO_TEMPLATES["includes/header"] = _d("""\
             </a>
             <nav class="site-nav">
                 {{ range .Menus }}
+                {{ if .Children }}
+                <div class="nav-item">
+                    <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+                    <div class="nav-sub">
+                        {{ range .Children }}
+                        <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+                        {{ end }}
+                    </div>
+                </div>
+                {{ else }}
                 <a class="nav-link" href="{{ .Link }}"{{ if eq .OpenType "External" }} target="_blank" rel="noopener"{{ end }}>{{ .Name }}</a>
+                {{ end }}
                 {{ end }}
             </nav>
         </div>
@@ -663,11 +693,20 @@ GO_TEMPLATES["includes/header"] = _d("""\
 GO_TEMPLATES["includes/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
+            {{ with .Site.CustomConfig.footerSlogan }}<p class="footer-slogan">{{ . }}</p>{{ end }}
             <p class="footer-copyright">&copy; {{ .ThemeConfig.SiteName }}</p>
         {{/* now 返回 int64 时间戳，不能直接交给 formatDate（它只收 time.Time） */}}
             {{ with .ThemeConfig.FooterInfo }}<p class="footer-info">{{ safeHTML . }}</p>{{ end }}
+            {{ if or .Site.CustomConfig.socialGithub .Site.CustomConfig.socialTwitter }}
+            <p class="footer-social">
+                {{ with .Site.CustomConfig.socialGithub }}<a href="{{ . }}" target="_blank" rel="noopener">GitHub</a>{{ end }}
+                {{ with .Site.CustomConfig.socialTwitter }}<a href="{{ . }}" target="_blank" rel="noopener">Twitter</a>{{ end }}
+            </p>
+            {{ end }}
         </div>
     </footer>
+    {{/* customJS 要用 safeJS，否则 html/template 会把它转义成一个 JS 字符串 */}}
+    {{ with .Site.CustomConfig.customJS }}<script>{{ safeJS . }}</script>{{ end }}
 """)
 
 GO_TEMPLATES["includes/pagination"] = _d("""\
@@ -719,7 +758,7 @@ def _ejs_page(title, body_class, content, prefix="./"):
     content = textwrap.indent(_d(content).rstrip("\n"), "        ")
     return (
         "<!DOCTYPE html>\n"
-        "<html lang=\"<%= themeConfig.language || 'zh-CN' %>\">\n"
+        "<html lang=\"<%= themeConfig.language || 'zh-CN' %>\"<% if (site.customConfig.enableDarkMode) { %> class=\"dark-mode-auto\"<% } %>>\n"
         "<head>\n"
         f"    <%- include('{prefix}includes/head') %>\n"
         f"    <title>{title}</title>\n"
@@ -941,7 +980,18 @@ EJS_TEMPLATES["includes/header"] = _d("""\
             </a>
             <nav class="site-nav">
                 <% (menus || []).forEach(function (menu) { %>
+                <% if (menu.children && menu.children.length) { %>
+                <div class="nav-item">
+                    <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+                    <div class="nav-sub">
+                        <% menu.children.forEach(function (child) { %>
+                        <a class="nav-link" href="<%= child.link %>"<% if (child.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= child.name %></a>
+                        <% }) %>
+                    </div>
+                </div>
+                <% } else { %>
                 <a class="nav-link" href="<%= menu.link %>"<% if (menu.openType === 'External') { %> target="_blank" rel="noopener"<% } %>><%= menu.name %></a>
+                <% } %>
                 <% }) %>
             </nav>
         </div>
@@ -951,10 +1001,18 @@ EJS_TEMPLATES["includes/header"] = _d("""\
 EJS_TEMPLATES["includes/footer"] = _d("""\
     <footer class="site-footer">
         <div class="footer-inner">
+            <% if (site.customConfig.footerSlogan) { %><p class="footer-slogan"><%= site.customConfig.footerSlogan %></p><% } %>
             <p class="footer-copyright">&copy; <%= new Date(site.utils.now * 1000).getFullYear() %> <%= themeConfig.siteName %></p>
             <% if (themeConfig.footerInfo) { %><p class="footer-info"><%- themeConfig.footerInfo %></p><% } %>
+            <% if (site.customConfig.socialGithub || site.customConfig.socialTwitter) { %>
+            <p class="footer-social">
+                <% if (site.customConfig.socialGithub) { %><a href="<%= site.customConfig.socialGithub %>" target="_blank" rel="noopener">GitHub</a><% } %>
+                <% if (site.customConfig.socialTwitter) { %><a href="<%= site.customConfig.socialTwitter %>" target="_blank" rel="noopener">Twitter</a><% } %>
+            </p>
+            <% } %>
         </div>
     </footer>
+    <% if (site.customConfig.customJS) { %><script><%- site.customConfig.customJS %></script><% } %>
 """)
 
 EJS_TEMPLATES["includes/pagination"] = _d("""\
@@ -1108,6 +1166,55 @@ STARTER_CSS = textwrap.dedent("""\
     .footer-inner {
         max-width: var(--max-width);
         margin: 0 auto;
+    }
+
+    /* --- 二级菜单（menu.children） --- */
+    .nav-item {
+        position: relative;
+    }
+
+    .nav-sub {
+        display: none;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        z-index: 20;
+        min-width: 8rem;
+        padding: 0.5rem 0;
+        background: var(--color-bg);
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
+    }
+
+    .nav-item:hover .nav-sub,
+    .nav-item:focus-within .nav-sub {
+        display: block;
+    }
+
+    .nav-sub .nav-link {
+        display: block;
+        padding: 0.25rem 1rem;
+        white-space: nowrap;
+    }
+
+    .footer-slogan {
+        margin-bottom: 0.5rem;
+        color: var(--color-text);
+    }
+
+    .footer-social {
+        display: flex;
+        justify-content: center;
+        gap: 1rem;
+        margin-top: 0.5rem;
+    }
+
+    .footer-social a {
+        color: var(--color-text-secondary);
+    }
+
+    .footer-social a:hover {
+        color: var(--color-primary);
     }
 
     /* --- Page Titles --- */
@@ -1427,6 +1534,18 @@ STARTER_CSS = textwrap.dedent("""\
         margin-bottom: 2rem;
     }
 
+    /* --- 深色模式：主题设置里打开 enableDarkMode 后，<html> 带 dark-mode-auto，跟随系统 --- */
+    @media (prefers-color-scheme: dark) {
+        html.dark-mode-auto {
+            --color-text: #e5e7eb;
+            --color-text-secondary: #9ca3af;
+            --color-bg: #111827;
+            --color-bg-secondary: #1f2937;
+            --color-border: #374151;
+            color-scheme: dark;
+        }
+    }
+
     /* --- Responsive --- */
     @media (max-width: 640px) {
         :root {
@@ -1484,7 +1603,7 @@ def build_config(theme_name, engine, author):
                 "group": "样式",
                 "type": "toggle",
                 "value": False,
-                "note": "启用暗色模式切换按钮"
+                "note": "打开后，访客系统是深色外观时自动切到深色配色"
             },
             {
                 "name": "socialGithub",
@@ -1492,7 +1611,7 @@ def build_config(theme_name, engine, author):
                 "group": "社交",
                 "type": "input",
                 "value": "",
-                "note": "GitHub 链接"
+                "note": "GitHub 主页链接，填了才在页脚显示"
             },
             {
                 "name": "socialTwitter",
@@ -1500,7 +1619,7 @@ def build_config(theme_name, engine, author):
                 "group": "社交",
                 "type": "input",
                 "value": "",
-                "note": "Twitter 链接"
+                "note": "Twitter / X 主页链接，填了才在页脚显示"
             },
             {
                 "name": "footerSlogan",
@@ -1524,7 +1643,7 @@ def build_config(theme_name, engine, author):
                 "group": "高级",
                 "type": "textarea",
                 "value": "",
-                "note": "自定义 JavaScript 代码"
+                "note": "自定义 JavaScript 代码（不用写 <script> 标签），放在页面末尾"
             }
         ]
     }

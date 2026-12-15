@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="<%= themeConfig.language || 'zh-CN' %>">
+<html lang="<%= themeConfig.language || 'zh-CN' %>"<% if (site.customConfig.enableDarkMode) { %> class="dark-mode-auto"<% } %>>
 <head>
     <%- include('./includes/head') %>
     <title><%= themeConfig.siteName %></title>

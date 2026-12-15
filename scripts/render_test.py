@@ -675,6 +675,9 @@ def check_post_nav(results, mock_data):
     """文章页用的是第一篇文章：它的上一篇 / 下一篇链接应该出现在输出里。
 
     只看报错拦不住“导航整块消失”这类静默错误（比如 Go 里用 or 判断 nil 指针）。
+    局限：只查链接有没有出现在页面里。同一个链接在页面别处也出现时（侧栏的最新文章、
+    推荐阅读等），导航没输出也查不出来；Gridea Pro 自带的 amore-jinja2 就是上一篇链接
+    在别处出现、只报出了下一篇。看到一条警告时，另一条也要人工确认。
     """
     item = results.get("post")
     posts = (mock_data or {}).get("posts") or []

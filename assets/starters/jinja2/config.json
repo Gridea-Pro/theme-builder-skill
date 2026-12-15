@@ -21,7 +21,7 @@
       "group": "样式",
       "type": "toggle",
       "value": false,
-      "note": "启用暗色模式切换按钮"
+      "note": "打开后，访客系统是深色外观时自动切到深色配色"
     },
     {
       "name": "socialGithub",
@@ -29,7 +29,7 @@
       "group": "社交",
       "type": "input",
       "value": "",
-      "note": "GitHub 链接"
+      "note": "GitHub 主页链接，填了才在页脚显示"
     },
     {
       "name": "socialTwitter",
@@ -37,7 +37,7 @@
       "group": "社交",
       "type": "input",
       "value": "",
-      "note": "Twitter 链接"
+      "note": "Twitter / X 主页链接，填了才在页脚显示"
     },
     {
       "name": "footerSlogan",
@@ -61,7 +61,7 @@
       "group": "高级",
       "type": "textarea",
       "value": "",
-      "note": "自定义 JavaScript 代码"
+      "note": "自定义 JavaScript 代码（不用写 <script> 标签），放在页面末尾"
     }
   ]
 }
