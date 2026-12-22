@@ -162,7 +162,12 @@ Open Graph 的标题由引擎单独生成，不读 `<title>`。
 
 ## 8. GEO 与 Agent 搜索
 
-适用于包含 [Gridea Pro #183](https://github.com/Gridea-Pro/gridea-pro/pull/183) 的版本。站点地图和 robots.txt 在 SEO 中管理。GEO 管理 llms.txt、补充说明、可跳过的分类、Agent 搜索开关和自定义地址。
+适用于包含 [Gridea Pro #183](https://github.com/Gridea-Pro/gridea-pro/pull/183) 的版本。站点地图和 robots.txt 在 SEO 中管理。GEO 使用与 SEO 一致的左侧导航。
+
+- **配置 → GEO → AI 内容导航** 管理 llms.txt、补充说明和可跳过的分类。
+- **配置 → GEO → Agent 搜索** 管理搜索开关和自定义搜索地址。
+
+切换板块保留草稿。「保存」会提交两个板块的改动，MCP 仍通过同一个 `geo` 分区访问。
 
 ### 地址与模板
 
