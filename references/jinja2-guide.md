@@ -1328,3 +1328,11 @@ body {
     {% if item.text and item.url %}<p><a href="{{ item.url }}">{{ item.text }}</a></p>{% endif %}
 {% endfor %}
 ```
+
+## 读取 Agent 搜索入口
+
+包含 [GEO 设置](seo-and-meta.md#8-geo-与-agent-搜索) 的版本提供 `theme_config.agentSearchEndpoint`。仅在显示自定义提示时读取该值。以下示例按纯文本展示查询模板，不重复写入 head；关闭搜索时隐藏提示。
+
+```jinja2
+{% if theme_config.agentSearchEndpoint %}<code>{{ theme_config.agentSearchEndpoint }}</code>{% endif %}
+```

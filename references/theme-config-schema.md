@@ -140,6 +140,10 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 文章字段继续沿用旧字段名即可。需要链接到具体文章时，使用文章的公开网址或以单个 `/` 开头的站内路径，避免把标题、ID 或 slug 写入链接。文章路径可由用户配置，不要写死 `/post/`。模板直接使用该字符串作为链接，展示文案单独保存。参见 [Jinja2](jinja2-guide.md#读取带文章选择器的列表)、[Go](go-templates-guide.md#读取带文章选择器的列表)、[EJS](ejs-guide.md#读取带文章选择器的列表)。
 
+### 站点级 GEO 设置
+
+llms.txt、Agent 搜索开关和公开网址由站点统一管理，不在主题 customConfig 重复声明。通过 [GEO 分区](seo-and-meta.md#8-geo-与-agent-搜索)配置，读取模板变量时使用 `agentSearchEndpoint`。
+
 ### 用 MCP 修改列表
 
 1. 用 `get_theme_config` 读取当前 `themeName` 和 `customConfig`，从 `list_themes` 找到 `folder` 与之相同的主题，核对字段声明。仅在用户值缺失时采用声明的默认值。空数组、空字符串、零和关闭状态都是有效用户值。

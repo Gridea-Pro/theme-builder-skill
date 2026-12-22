@@ -15,6 +15,7 @@
 5. [独立页面的描述](#5-独立页面的描述)
 6. [主题不要再写的标签](#6-主题不要再写的标签)
 7. [性能相关标签](#7-性能相关标签)
+8. [GEO 与 Agent 搜索](#8-geo-与-agent-搜索)
 
 ---
 
@@ -158,3 +159,29 @@ Open Graph 的标题由引擎单独生成，不读 `<title>`。
 <!-- 脚本延迟执行 -->
 <script src="/scripts/app.js" defer></script>
 ```
+
+## 8. GEO 与 Agent 搜索
+
+适用于包含 [Gridea Pro #183](https://github.com/Gridea-Pro/gridea-pro/pull/183) 的版本。站点地图和 robots.txt 在 SEO 中管理。GEO 管理 llms.txt、补充说明、可跳过的分类、Agent 搜索开关和自定义地址。
+
+### 地址与模板
+
+- 搜索开启后，引擎生成公开索引和检索函数。自定义地址留空时，入口为站点域名下的 `/.well-known/search`。使用多平台分流或静态托管时，可填写已部署的独立服务，如 `https://agent.example.org/find`。必须包含 HTTPS 和路径，不带凭据、查询参数或片段。填写地址不会创建服务、绑定域名或迁移函数。
+- `agentSearchUrl` 是保存的地址。渲染时引擎添加 `?q={query}` 得到 `agentSearchEndpoint`，用于页面声明、自动生成的 llms.txt、默认 robots.txt、search-index.json 与函数说明。引用原文时仍使用文档的 `url`。关闭 Agent 搜索后模板变量为空。
+- 常规主题交给引擎注入元数据。旧主题已有 `agent:endpoint` 时，未设置自定义地址会保留原标签。显式配置会替换 head 中的同名地址。主题若自行提供检索提示，必须按开关判断并补全所需元数据。不要写死域名。
+- 手写 robots.txt、static/llms.txt、补充说明、自定义代码和 OpenAPI 等独立文件按原文保留，需另行核对。主题渲染测试不执行引擎的 HTML 后处理，应检查完整站点输出和实际线上响应。
+
+### MCP 读写
+
+先查看工具声明。支持 `geo` 时，调用 `get_settings_section` 并传入 `{"section":"geo"}`，核对 `llmsTxtEnabled`、`llmsTxtExtra`、`llmsTxtOptionalCategories`、`agentSearchEnabled` 和 `agentSearchUrl`。旧客户端只提供 `seo` 时先检查返回字段，勿假设支持自定义地址。新客户端保留原 `seo` 接口。
+
+以下为 `update_settings_section` 的参数示例，只提交需要更新的字段。实际使用时将示例地址换为已验证的服务。
+
+```json
+{
+  "section": "geo",
+  "configJson": "{\"agentSearchEnabled\":true,\"agentSearchUrl\":\"https://agent.example.org/find\"}"
+}
+```
+
+用空字符串清除自定义地址，恢复默认路径。单独关闭搜索时可保留地址。写入后重新读取并本地渲染，按实际授权决定是否发布。将 `{query}` 替换为 URL 编码后的关键词，验证 Markdown、检索结果和原文链接。断言每个入口只有一个 `q` 参数。

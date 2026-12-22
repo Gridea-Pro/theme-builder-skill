@@ -1089,3 +1089,11 @@ my-theme/
     {{ if and .text .url }}<p><a href="{{ .url }}">{{ .text }}</a></p>{{ end }}
 {{ end }}
 ```
+
+## 读取 Agent 搜索入口
+
+包含 [GEO 设置](seo-and-meta.md#8-geo-与-agent-搜索) 的版本提供 `.ThemeConfig.AgentSearchEndpoint`。仅在显示自定义提示时读取该值。以下示例按纯文本展示查询模板，不重复写入 head；关闭搜索时隐藏提示。
+
+```gotemplate
+{{ with .ThemeConfig.AgentSearchEndpoint }}<code>{{ . }}</code>{{ end }}
+```

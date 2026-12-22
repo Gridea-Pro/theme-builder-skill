@@ -566,6 +566,7 @@ REQUIRED_PAGES = ["index", "post"]
 RECOMMENDED_PAGES = ["archives", "tags", "tag", "categories", "category", "links", "memos", "404"]
 # Jinja2 的 theme_config 里由引擎提供的内置字段；customConfig 同名项会被它们遮住
 BUILTIN_THEME_CONFIG_KEYS = {
+    "agentSearchEndpoint",
     "themeName", "siteName", "siteDescription", "footerInfo", "domain", "postPageSize",
     "archivesPageSize", "postUrlFormat", "tagUrlFormat", "dateFormat", "language",
     "feedEnabled", "feedFullText", "feedCount", "postPath", "tagPath", "tagsPath",
@@ -859,6 +860,15 @@ def _validate_seo_duplicates(filepath, content, theme_dir):
     """Gridea Pro 渲染后会统一注入这些标签，主题再写一份就会重复。"""
     issues = []
     rel = os.path.relpath(filepath, theme_dir)
+    # 主题可自定义提示语，但固定地址会绕过站点开关或与自动生成的索引不同。
+    for meta in re.finditer(r"<meta\b[^>]*>", content, re.I):
+        tag = meta.group()
+        if (re.search(r"""\sname\s*=\s*["']agent:endpoint["']""", tag, re.I)
+                and re.search(r"""\scontent\s*=\s*["'](?:https?://|/)""", tag, re.I)):
+            issues.append(Issue(
+                WARN, rel, content.count("\n", 0, meta.start()) + 1,
+                "agent:endpoint 写死了网址，建议由 GEO 设置注入或读取 agentSearchEndpoint"
+            ))
     for pattern, label in SEO_PATTERNS:
         m = pattern.search(content)
         if m:

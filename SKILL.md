@@ -81,7 +81,7 @@ mock 测试**不检查输出内容**（渲染成功 ≠ 内容正确：`not x ==
 | 文件 | 说明 |
 |------|------|
 | `references/css-patterns.md` | 博客 CSS 设计模式：中文排版、暗色模式、响应式布局、代码高亮 |
-| `references/seo-and-meta.md` | 引擎自动注入的 SEO 标签清单，以及主题 head 里还需要写什么 |
+| `references/seo-and-meta.md` | SEO 与 GEO 的边界、Agent 搜索网址和 MCP 配置、主题 head |
 | `references/quality-checklist.md` | 发布前质量检查清单 |
 
 ## 脚本使用说明
@@ -152,7 +152,9 @@ python scripts/render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro --m
 3. **禁止猜测变量名**——必须使用变量参考中的精确名称，不可凭记忆或推测。**三种引擎的变量路径不一样**：站点名在 Jinja2 是 `config.siteName`，Go 是 `.ThemeConfig.SiteName`，EJS 是 `themeConfig.siteName`
 4. **区分内置设置和自定义配置**——Jinja2 里 `config` / `theme_config` 都能读到两者，推荐站点信息写 `config.xxx`、主题配置写 `theme_config.xxx`；Go 的自定义配置在 `.Site.CustomConfig`，EJS 在 `site.customConfig`
 5. **config.json 用 `engine` 字段声明引擎**——值为 `jinja2` / `go` / `ejs`；旧写法 `templateEngine` 只是兼容，不写引擎时 Gridea Pro 靠文件猜测，容易猜错
-6. **SEO 标签交给引擎**——description、canonical、Open Graph、Twitter Card、JSON-LD、统计代码由 Gridea Pro 按 SEO 设置自动注入，主题**不要**再写（`pages/` 独立页面的 description 例外，会被引擎接管）。head 里只放 charset、viewport、title、`/favicon.ico`、样式、RSS 链接
+6. **GEO 由站点管理**。先确认目标版本是否包含 [Gridea Pro #183](https://github.com/Gridea-Pro/gridea-pro/pull/183)。在「配置 → GEO」设置 llms.txt 和 Agent 搜索。不要用站点域名拼接搜索端点，优先使用引擎注入的声明。跨域入口、MCP 和验收见 [SEO 与 GEO](references/seo-and-meta.md#8-geo-与-agent-搜索)。
+
+   **SEO 标签交给引擎**——description、canonical、Open Graph、Twitter Card、JSON-LD、统计代码由 Gridea Pro 按 SEO 设置自动注入，主题**不要**再写（`pages/` 独立页面的 description 例外，会被引擎接管）。head 里只放 charset、viewport、title、`/favicon.ico`、样式、RSS 链接
 
 ### Jinja2 (Pongo2) 专属规则
 
