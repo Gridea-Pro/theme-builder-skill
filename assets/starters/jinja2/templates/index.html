@@ -3,6 +3,9 @@
 {% block body_class %}home{% endblock %}
 
 {% block content %}
+{% for item in theme_config.featured %}
+    {% if item.text and item.url %}<p><a href="{{ item.url }}">{{ item.text }}</a></p>{% endif %}
+{% endfor %}
 <div class="post-list">
     {% for post in posts %}
         {% include "partials/post-card.html" %}

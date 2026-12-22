@@ -26,6 +26,8 @@ description: >
 
 在脚手架基础上修改模板文件。**必须先阅读 `references/template-variables.md`**，再阅读所选引擎的专属指南，然后开始编写模板代码。
 
+修改主题配置时，先读 `references/theme-config-schema.md`。区分主题声明、用户已保存的值和模板实际读取的值。通过 MCP 更新列表前先读取当前主题的声明和完整列表，修改目标行后整组写回，回读核对其他行和字段。
+
 ### 第 4 步：语法验证
 
 运行 `scripts/validate_syntax.py` 检查所有模板文件的语法错误、标签配对、变量名正确性和引擎特有陷阱。
@@ -184,6 +186,6 @@ python scripts/render_test.py ./themes/my-blog --gridea-pro ~/src/gridea-pro --m
 25. **页面模板名固定**——index、blog、post、archives、tags、tag、categories、category、links、memos、404；缺 `categories` / `category` 时会用 `tags` / `tag` 顶替。友链页叫 `links`，不是 `friends`
 26. **独立页面放 `templates/pages/<slug>`**——渲染到 `/<slug>/`，slug 只能用小写字母、数字和连字符，不能和 post、tag、archives、api、styles 等保留路径或主题 `assets/` 子目录同名。根目录的 `about.html` 只是文件名为 about 的文章的专属模板，没有这篇文章就不会生成页面
 27. **assets/ 前缀会被去除**——`assets/styles/main.css` 在输出中变为 `/styles/main.css`，模板中引用时不加 `assets/` 前缀；favicon 固定写 `/favicon.ico`
-28. **customConfig 的 type 以 `CustomSetting.vue` 为准**——可用 `input`（可加 `card: color` / `card: post`）、`textarea`、`select`、`radio`、`toggle` / `switch`、`markdown`、`picture-upload` / `picture` / `image`、`array`；`array` 的卡片里只能用 input、select、switch / toggle、picture-upload。`number`、`color`、`boolean`、`code` 写了不报错但控件空白（详见 `references/theme-config-schema.md`）
+28. **按设置面板支持的类型声明字段**。列表子项支持 `input`、`input` + `card: post`、`textarea`、`select`、`radio`、`switch` / `toggle` 和三种图片字段。仅顶层支持 `input` + `card: color`、`markdown` 和 `array`。文章选择器显示匹配的标题，存储网址字符串。字段表、版本要求和更新示例见 `references/theme-config-schema.md`。
 29. **主题 config.json 有进程级缓存**——修改 customConfig 声明后必须重启 Gridea Pro 应用才生效；用户保存的配置值在站点的 `config/theme_setting.json`
 30. **新功能直接用引擎数据**——全部分类 `categories`（带 cover、description），推荐阅读 `post.relatedPosts`，阅读时长 `post.stats.text`（「N 分钟阅读」），独立页面列表 `theme_pages`，菜单的 `openType`（External 加 `target="_blank"`）和 `children`

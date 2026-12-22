@@ -8,6 +8,9 @@
     {{ template "header" . }}
 
     <main class="site-main">
+        {{ range .Site.CustomConfig.featured }}
+            {{ if and .text .url }}<p><a href="{{ .url }}">{{ .text }}</a></p>{{ end }}
+        {{ end }}
         <div class="post-list">
             {{ range .Posts }}{{ template "post-card" . }}{{ end }}
         </div>

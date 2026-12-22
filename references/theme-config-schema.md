@@ -7,7 +7,7 @@
 1. [为什么 config.json 重要](#为什么-configjson-重要)
 2. [config.json 完整格式](#configjson-完整格式)
 3. [字段详解](#字段详解)
-4. [支持的配置类型](#支持的配置类型)
+4. [支持的配置类型](#支持的配置类型) · [数组配置](#数组配置) · [用 MCP 修改列表](#用-mcp-修改列表)
 5. [分组 (group) 机制](#分组-group-机制)
 6. [在模板中访问配置值](#在模板中访问配置值)
 7. [完整示例](#完整示例)
@@ -21,7 +21,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 1. **主题识别**：Gridea Pro 通过此文件识别有效主题，无此文件则不加载
 2. **GUI 面板生成**：`customConfig` 数组中的每一项自动渲染为设置面板中的表单控件（输入框、文本域、下拉框、开关、图片上传）
-3. **模板变量注入**：用户在 GUI 中设置的值通过 `theme_config.xxx` 注入到模板中
+3. **模板变量注入**：用户设置按[引擎的变量规则](#在模板中访问配置值)注入模板
 4. **引擎声明**：`engine` 字段决定使用哪个模板引擎渲染
 
 ---
@@ -68,13 +68,13 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 | 字段 | 类型 | 必需 | 说明 |
 |------|------|------|------|
-| `name` | string | 是 | 字段标识符。在模板中通过 `theme_config.<name>` 访问。**必须唯一，使用 camelCase** |
+| `name` | string | 是 | 字段标识符，也是模板读取自定义设置时的键名。**必须唯一，使用 camelCase** |
 | `label` | string | 是 | GUI 面板中显示的标签文字 |
-| `group` | string | 否 | 分组名称，相同 group 的配置项在 GUI 中归入同一折叠面板 |
+| `group` | string | 否 | 分组名称，相同 group 的配置项在 GUI 中归入同一分组 |
 | `type` | string | 是 | 配置类型（决定渲染什么 GUI 控件），见下方类型表 |
 | `value` | varies | 是 | 默认值，类型随 `type` 变化 |
 | `note` | string | 否 | 帮助文字，显示在控件下方，引导用户填写 |
-| `options` | array | 条件 | 仅 `select` 类型必需。下拉选项列表 |
+| `options` | array | 条件 | `select` 和 `radio` 必需。每项提供 label 和 value |
 
 ---
 
@@ -86,10 +86,10 @@ config.json 是主题与 Gridea Pro 之间的契约：
 |---------|-----------------|--------|----------|------|
 | `input` | 单行文本输入框 | string | `card` 可选 | 短文本：标题、链接等 |
 | `input` + `"card": "color"` | **取色器** | string | — | 颜色首选写法，值为 HEX（如 `#2563eb`） |
-| `input` + `"card": "post"` | 文章选择器 | string | — | 值为文章标识 |
+| `input` + `"card": "post"` | 文章选择器 | string | — | 保存网址字符串，匹配已发布文章时显示标题 |
 | `textarea` | 多行文本域 | string | — | 长文本：自定义 CSS / JS、多行文案、注入代码 |
 | `select` | 下拉选择框 | string | `options` **必需** | `options` 为 `[{"label":"显示名","value":"实际值"}]` 数组 |
-| `radio` | 单选按钮组 | string | `options` **必需** | 选项少（2–4 个）时比 `select` 直观 |
+| `radio` | 单选下拉框 | string | `options` **必需** | 当前与 `select` 使用同一控件 |
 | `toggle` / `switch` | 开关 | boolean | — | 两者等价，值为 `true` 或 `false` |
 | `markdown` | Markdown 编辑器 | string | — | 带编辑器的长文本 |
 | `picture-upload` / `picture` / `image` | 图片上传控件 | string | — | 三者等价，值为图片路径字符串 |
@@ -110,23 +110,50 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 ### 数组配置
 
-`type: "array"` 渲染成一组可增删的卡片，每张卡片的字段由 `arrayItems` 定义。**卡片里只支持** `input`（不带 `card`）、`select`、`switch` / `toggle`、`picture-upload` / `picture` / `image`；写 `textarea`、`markdown`、`radio`、嵌套 `array` 或 `input` + `card` 都会渲染成空白（以 `CustomSetting.vue` 的 arrayItems 分支为准）：
+通用列表编辑器见 [Gridea Pro #181](https://github.com/Gridea-Pro/gridea-pro/pull/181)。若目标客户端未包含此改动，列表里的文章选择器、多行文本和单选下拉框需在对应版本实测。兼容旧版时可以保留原字段名，用普通 `input` 填写网址。
+
+每个列表用 `arrayItems` 定义行内字段，`value` 是对象数组。字段名由主题决定，同层内必须唯一。下面是三套参考主题共用的首页推荐阅读配置。
 
 ```json
 {
   "name": "featured",
-  "label": "推荐位",
+  "label": "推荐阅读",
   "group": "首页",
   "type": "array",
   "value": [],
   "arrayItems": [
-    { "name": "title", "label": "标题", "type": "input" },
-    { "name": "cover", "label": "封面", "type": "picture-upload" }
+    { "name": "text", "label": "推荐文案", "type": "textarea", "value": "" },
+    { "name": "url", "label": "关联文章", "type": "input", "card": "post", "value": "" }
   ]
 }
 ```
 
-漏写 `arrayItems`，或卡片里用了不支持的类型，`validate_syntax.py` 都会报错拦截。
+| 列表子项 | 保存的值与编辑行为 |
+|---|---|
+| `input`、`textarea` | 字符串。单个普通输入项适合短句列表 |
+| `input` + `card: post` | 可按标题或网址搜索已发布文章，也可手动填入链接。保存网址字符串，未匹配时显示原链接，清空后为 `""` |
+| `select`、`radio` | 必须声明非空 `options`。列表中保留所选 `value` 的原始类型，能识别旧版保存的字符串。顶层控件写回字符串 |
+| `switch`、`toggle` | JSON 布尔值，关闭用 `false` |
+| `picture-upload`、`picture`、`image` | 图片路径字符串，使用与顶层相同的上传控件 |
+
+子项支持 `label`、`note` 和 `value`。新增行时逐项复制默认值，包括 `0` 与 `false`。未提供默认值时，开关初始为 `false`，其余初始为 `""`。给枚举字段提供明确的有效默认值。只在顶层使用取色器、Markdown 编辑器和数组，列表里不支持嵌套列表。
+
+文章字段继续沿用旧字段名即可。需要链接到具体文章时，使用文章的公开网址或以单个 `/` 开头的站内路径，避免把标题、ID 或 slug 写入链接。文章路径可由用户配置，不要写死 `/post/`。模板直接使用该字符串作为链接，展示文案单独保存。参见 [Jinja2](jinja2-guide.md#读取带文章选择器的列表)、[Go](go-templates-guide.md#读取带文章选择器的列表)、[EJS](ejs-guide.md#读取带文章选择器的列表)。
+
+### 用 MCP 修改列表
+
+1. 用 `get_theme_config` 读取当前 `themeName` 和 `customConfig`，从 `list_themes` 找到 `folder` 与之相同的主题，核对字段声明。仅在用户值缺失时采用声明的默认值。空数组、空字符串、零和关闭状态都是有效用户值。
+2. 复制整个目标列表，只编辑指定行，保留其他字段与顺序。顶层按键更新，**一个数组会整体替换，包括每一行**。在写入之前比较前后差异，即使行数相同也要检查是否丢掉了其他字段。
+3. 将改动的顶层键序列化为 `configJson` 字符串，调用 `update_theme_custom_config`。下面的示例假设最终只需保留这两条，实际操作应基于读到的数据生成。
+
+```json
+{
+  "configJson": "{\"featured\":[{\"text\":\"设计主题\",\"url\":\"/post/theme/\"},{\"text\":\"写作笔记\",\"url\":\"/notes/\"}]}"
+}
+```
+
+4. 检查工具声明是否有 `confirmArrayShrink`（[Gridea Pro #182](https://github.com/Gridea-Pro/gridea-pro/pull/182)）。仅在用户明确要求删减或清空时，才将此布尔参数作为 `configJson` 的同级参数传入。旧版没有这项保护，客户端仍须在写入前核对删除意图。遇到错误先检查字段路径，勿自动确认重试。
+5. 回读 `get_theme_config` 核对数据，再做本地渲染。保存主题设置不会发布博客。
 
 ### 数字配置的完整模式
 
@@ -257,7 +284,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 ## 分组 (group) 机制
 
-`group` 字段将配置项归入同一折叠面板，让 GUI 设置界面更有组织性。
+`group` 字段将配置项归入同一面板，按分组切换显示。
 
 ### 工作原理
 
@@ -270,7 +297,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 | 分组名 | 包含内容 |
 |--------|----------|
-| 基础设置 | 副标题、每页文章数、日期格式 |
+| 基础设置 | 副标题、页脚标语 |
 | 外观设置 | 主题色、强调色、背景色、字体、横幅图 |
 | 布局设置 | 侧边栏开关、顶栏样式、列表布局、内容宽度 |
 | 社交设置 | 社交链接、GitHub 用户名 |
@@ -280,7 +307,7 @@ config.json 是主题与 Gridea Pro 之间的契约：
 
 ## 在模板中访问配置值
 
-customConfig 中定义的配置项通过 `theme_config` 对象访问，`name` 字段即为键名。
+自定义设置按 `name` 访问。Jinja2 使用 `theme_config`，Go 使用 `.Site.CustomConfig`，EJS 使用 `site.customConfig`。
 
 ### Jinja2 (Pongo2)
 
@@ -364,7 +391,7 @@ EJS 拿到的是 JSON 化的数据，自定义配置在 `site.customConfig`，�
 
 ### 配置值存在哪里
 
-用户在设置面板保存的值写在站点目录的 `config/theme_setting.json`（字段 `customConfig`），渲染时和主题 config.json 里的默认 `value` 合并，用户值优先。
+用户在设置面板保存的值写在站点目录的 `config/theme_setting.json`（`themeCustomConfigs` 下按主题目录名分别保存，共用设置放在 `sharedConfig`），渲染时和主题 config.json 里的默认 `value` 合并，用户值优先。
 
 ---
 

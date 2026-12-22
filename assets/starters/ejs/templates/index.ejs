@@ -8,6 +8,9 @@
     <%- include('./includes/header') %>
 
     <main class="site-main">
+        <% (site.customConfig.featured || []).forEach(function (item) { %>
+            <% if (item.text && item.url) { %><p><a href="<%= item.url %>"><%= item.text %></a></p><% } %>
+        <% }) %>
         <div class="post-list">
             <% (posts || []).forEach(function (post) { %>
                 <%- include('./includes/post-card', { post: post }) %>

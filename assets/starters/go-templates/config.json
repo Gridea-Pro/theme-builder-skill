@@ -7,6 +7,28 @@
   "repository": "",
   "customConfig": [
     {
+      "name": "featured",
+      "label": "推荐阅读",
+      "group": "首页",
+      "type": "array",
+      "value": [],
+      "arrayItems": [
+        {
+          "name": "text",
+          "label": "推荐文案",
+          "type": "textarea",
+          "value": ""
+        },
+        {
+          "name": "url",
+          "label": "关联文章",
+          "type": "input",
+          "card": "post",
+          "value": ""
+        }
+      ]
+    },
+    {
       "name": "primaryColor",
       "label": "主色调",
       "group": "样式",
