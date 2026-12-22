@@ -775,3 +775,13 @@ my-ejs-theme/
 
 > **再次提醒：** EJS 引擎仅建议用于维护旧版主题。新项目请直接使用 Jinja2 引擎，
 > 可获得模板继承、宏定义、丰富的过滤器等现代模板引擎特性。
+
+## 读取带文章选择器的列表
+
+参考主题的首页使用 [featured 配置](theme-config-schema.md#数组配置)。选择器显示文章标题，模板拿到的是网址。用独立的文案字段控制显示文字，链接或文案为空时跳过这一项。
+
+```ejs
+<% (site.customConfig.featured || []).forEach(function (item) { %>
+    <% if (item.text && item.url) { %><p><a href="<%= item.url %>"><%= item.text %></a></p><% } %>
+<% }) %>
+```

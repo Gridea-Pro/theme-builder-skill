@@ -73,6 +73,9 @@ JINJA2_TEMPLATES["index"] = _d("""\
     {% block body_class %}home{% endblock %}
 
     {% block content %}
+    {% for item in theme_config.featured %}
+        {% if item.text and item.url %}<p><a href="{{ item.url }}">{{ item.text }}</a></p>{% endif %}
+    {% endfor %}
     <div class="post-list">
         {% for post in posts %}
             {% include "partials/post-card.html" %}
@@ -472,6 +475,9 @@ def _go_page(title, body_class, content):
 GO_TEMPLATES = {}
 
 GO_TEMPLATES["index"] = _go_page("{{ .ThemeConfig.SiteName }}", "home", """\
+    {{ range .Site.CustomConfig.featured }}
+        {{ if and .text .url }}<p><a href="{{ .url }}">{{ .text }}</a></p>{{ end }}
+    {{ end }}
     <div class="post-list">
         {{ range .Posts }}{{ template "post-card" . }}{{ end }}
     </div>
@@ -775,6 +781,9 @@ def _ejs_page(title, body_class, content, prefix="./"):
 
 
 EJS_TEMPLATES["index"] = _ejs_page("<%= themeConfig.siteName %>", "home", """\
+    <% (site.customConfig.featured || []).forEach(function (item) { %>
+        <% if (item.text && item.url) { %><p><a href="<%= item.url %>"><%= item.text %></a></p><% } %>
+    <% }) %>
     <div class="post-list">
         <% (posts || []).forEach(function (post) { %>
             <%- include('./includes/post-card', { post: post }) %>
@@ -1590,6 +1599,17 @@ def build_config(theme_name, engine, author):
         # Jinja2 的 theme_config 里同名时内置字段优先，自定义值会被遮住。
         # 每页文章数、文章路径等由 Gridea Pro 的「主题设置」管理，也不要在这里重复定义。
         "customConfig": [
+            {
+                "name": "featured",
+                "label": "推荐阅读",
+                "group": "首页",
+                "type": "array",
+                "value": [],
+                "arrayItems": [
+                    {"name": "text", "label": "推荐文案", "type": "textarea", "value": ""},
+                    {"name": "url", "label": "关联文章", "type": "input", "card": "post", "value": ""}
+                ]
+            },
             {
                 "name": "primaryColor",
                 "label": "主色调",

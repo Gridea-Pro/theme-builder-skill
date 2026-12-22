@@ -26,6 +26,10 @@
   },
   "site": {
     "customConfig": {
+      "featured": [
+        {"text": "从这里开始设计主题", "url": "/post/gridea-pro-theme-guide/"},
+        {"text": "缺少链接时跳过", "url": ""}
+      ],
       "avatar": "/media/images/avatar.jpg",
       "primaryColor": "#2563eb",
       "enableDarkMode": true,

@@ -6,6 +6,8 @@
 
 ### Fixed / Changed
 
+- 同步 Gridea Pro 通用列表编辑器的子项类型、文章选择器值格式和 MCP 整组更新流程。校验器检查字段名、控件组合、选项及默认行。三种引擎的参考主题共用可选的推荐阅读列表。
+
 **2026-12-15 · 校验脚本和参考主题补齐（对照 Gridea Pro 自带主题的问题）**
 
 - **Pongo2 否定包含的写法改正**：`not "about" in post.link` 会被解析为 `(not "about") in post.link`，恒为假且不报错（Gridea Pro 自带的 amore-jinja2 因此丢了文章页导航和标签）。`SKILL.md` 关键规则 11 和 `jinja2-guide.md` 原来推荐的正是这个写法，现在都改为 `not ("about" in post.link)`；`validate_syntax.py` 把不加括号的写法报为错误。已在 v1.4.0 真实引擎里验证。

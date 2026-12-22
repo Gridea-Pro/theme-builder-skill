@@ -1079,3 +1079,13 @@ my-theme/
 
 > **提示：** Go Templates 语法严格，任何拼写错误（如字段名大小写不对）都会导致渲染失败。
 > 开发时用 `python scripts/render_test.py <主题目录> --gridea-pro <Gridea Pro 源码目录>` 走一遍真实渲染器。
+
+## 读取带文章选择器的列表
+
+参考主题的首页使用 [featured 配置](theme-config-schema.md#数组配置)。选择器显示文章标题，模板拿到的是网址。用独立的文案字段控制显示文字，链接或文案为空时跳过这一项。
+
+```gotemplate
+{{ range .Site.CustomConfig.featured }}
+    {{ if and .text .url }}<p><a href="{{ .url }}">{{ .text }}</a></p>{{ end }}
+{{ end }}
+```

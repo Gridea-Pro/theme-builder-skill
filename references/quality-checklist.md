@@ -9,6 +9,8 @@
 
 ### 结构完整性
 
+- [ ] 列表字段按 `arrayItems` 声明，新增、插入、删除和清空可用，保存再打开后开关、选项、图片与文章链接一致
+- [ ] 文章选择器用本站已发布文章验证标题回显，外站同路径链接保持原网址。空列表、缺文案或缺链接时页面行为符合设计
 - [ ] `config.json` 格式正确，JSON 可被解析且包含 `engine` 字段
 - [ ] `templates/index` 和 `templates/post` 页面模板存在且非空（Jinja2 / Go 用 `.html`，**EJS 必须用 `.ejs`**）
 - [ ] 所有 `include` / `extends` / `template` 引用的组件存在（Go 的组件必须在 `templates/includes/`）

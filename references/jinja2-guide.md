@@ -1318,3 +1318,13 @@ body {
    - 先确保基础 `base.html` 能正常渲染
    - 逐个添加 `{% include %}`，确认每个组件无误
    - 使用 `{{ variable|to_json|safe }}` 在页面上输出变量内容进行调试
+
+## 读取带文章选择器的列表
+
+参考主题的首页使用 [featured 配置](theme-config-schema.md#数组配置)。选择器显示文章标题，模板拿到的是网址。用独立的文案字段控制显示文字，链接或文案为空时跳过这一项。
+
+```jinja2
+{% for item in theme_config.featured %}
+    {% if item.text and item.url %}<p><a href="{{ item.url }}">{{ item.text }}</a></p>{% endif %}
+{% endfor %}
+```

@@ -22,6 +22,7 @@ import sys
 import textwrap
 from pathlib import Path
 from collections import defaultdict
+from urllib.parse import urlsplit
 
 # ---------------------------------------------------------------------------
 # Severity levels
@@ -621,6 +622,132 @@ def _find_page(templates_dir, name, engine):
 
 
 
+# 与 CustomSetting.vue 和 ThemeArrayField.vue 的控件对应。
+ROW_TYPES = {"input", "textarea", "select", "radio", "switch", "toggle",
+             "picture-upload", "picture", "image"}
+TOP_TYPES = ROW_TYPES | {"markdown", "array"}
+TYPE_SUGGESTIONS = {
+    "boolean": "toggle", "color": 'input 并加 "card": "color"',
+    "code": "textarea", "number": "select 或 input（模板中转换为数字）",
+}
+
+
+def _valid_article_url(text):
+    if not text:
+        return True
+    if "\\" in text or re.search(r"[\s\x00-\x1f\x7f]|%(?![0-9A-Fa-f]{2})", text):
+        return False
+    if text.startswith("/"):
+        return not text.startswith("//")
+    try:
+        url = urlsplit(text)
+        return (url.scheme in ("http", "https") and bool(url.hostname)
+                and url.username is None and url.port != 0)
+    except ValueError:
+        return False
+
+
+def _option_matches(option, value):
+    # JSON 数字不区分整数和浮点数，但布尔值 false 不能与 0 混用。
+    if type(option) is type(value):
+        return option == value
+    if type(option) in (int, float) and type(value) in (int, float):
+        return option == value
+    if isinstance(option, float) and option.is_integer():
+        option = int(option)
+    return isinstance(option, (bool, int, float)) and value == json.dumps(option)
+
+
+def _validate_fields(fields, engine, path="customConfig", *, nested=False):
+    """先检查字段声明，再用同一规则校验字段默认值和列表中的预置行。"""
+    issues = []
+
+    def error(message):
+        issues.append(Issue(ERROR, "config.json", None, message))
+
+    def check_value(field, value, location):
+        kind = field.get("type")
+        if kind in ("switch", "toggle"):
+            if not isinstance(value, bool):
+                error(f"{location} 应为 true 或 false")
+        elif kind in ("select", "radio"):
+            options = field.get("options")
+            if isinstance(options, list) and options:
+                # 旧版选择框会把数值和布尔值保存为字符串。
+                values = [o["value"] for o in options if isinstance(o, dict) and "value" in o]
+                if not any(_option_matches(v, value) for v in values):
+                    error(f"{location} 不是 options 中的可选值")
+        elif kind in ("input", "textarea", "markdown", "picture-upload", "picture", "image"):
+            if not isinstance(value, str):
+                error(f"{location} 应为字符串")
+            elif field.get("card") == "post" and not _valid_article_url(value):
+                error(f"{location} 应为文章网址、以 / 开头的站内路径或空字符串")
+
+    if not isinstance(fields, list) or (nested and not fields):
+        error(f"{path} 应为{'非空' if nested else ''}数组")
+        return issues
+    names = set()
+    allowed = ROW_TYPES if nested else TOP_TYPES
+    for i, field in enumerate(fields):
+        if not isinstance(field, dict):
+            error(f"{path}[{i}] 应为字段对象")
+            continue
+        name = field.get("name")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            error(f"{path}[{i}] 的 name 缺失或重复")
+            continue
+        names.add(name)
+        loc = f"{path}.{name}"
+        if not nested and ENGINE_ALIASES.get(str(engine).lower()) == "jinja2" and name in BUILTIN_THEME_CONFIG_KEYS:
+            issues.append(Issue(WARN, "config.json", None,
+                                f"{loc} 和站点内置字段同名，theme_config.{name} 会读到内置值，请换个名字"))
+        kind = field.get("type")
+        if not isinstance(kind, str) or kind not in allowed:
+            hint = TYPE_SUGGESTIONS.get(str(kind), "/".join(sorted(allowed)) + " 之一")
+            if nested and kind == "color":
+                hint = "input，取色器只能放在顶层"
+            error(f"{loc} 不支持 type '{kind}'，请使用 {hint}")
+            continue
+        cards = ("post",) if nested else ("post", "color")
+        if "card" in field and (kind != "input" or field["card"] not in cards):
+            error(f"{loc} 的 card 只能用于 input，支持 {'/'.join(cards)}")
+        if kind in ("select", "radio"):
+            opts = field.get("options")
+            if not isinstance(opts, list) or not opts or any(
+                not isinstance(o, dict) or not isinstance(o.get("value"), (str, bool, int, float))
+                for o in opts
+            ):
+                error(f"{loc} 的 options 应为非空数组，每项需提供字符串、数字或布尔值 value")
+        if kind != "array":
+            if "arrayItems" in field:
+                error(f"{loc} 只有 array 才能声明 arrayItems")
+            if "value" in field:
+                check_value(field, field["value"], loc + ".value")
+            continue
+
+        children = field.get("arrayItems")
+        child_issues = _validate_fields(children, engine, loc + ".arrayItems", nested=True)
+        issues.extend(child_issues)
+        if child_issues:
+            continue
+        by_name = {child["name"]: child for child in children}
+        rows = field.get("value", [])
+        if not isinstance(rows, list):
+            error(f"{loc}.value 应为对象数组")
+            continue
+        for j, row in enumerate(rows):
+            row_path = f"{loc}.value[{j}]"
+            if not isinstance(row, dict):
+                error(f"{row_path} 应为对象")
+                continue
+            for key, value in row.items():
+                if key not in by_name:
+                    error(f"{row_path}.{key} 未在 arrayItems 中声明")
+                else:
+                    check_value(by_name[key], value, f"{row_path}.{key}")
+    return issues
+
+
 def _validate_cross_engine(theme_dir, engine):
     """Run engine-agnostic checks."""
     issues = []
@@ -657,59 +784,7 @@ def _validate_cross_engine(theme_dir, engine):
             f"config.json 中 engine 值无效: '{raw_engine}'，应为 jinja2/go/ejs"
         ))
 
-    # --- customConfig type 白名单 ---
-    # 与设置面板 CustomSetting.vue 的 v-if 分支一一对应；不在表内的 type 只渲染标题、控件空白。
-    # config.json 经 domain.Theme.CustomConfig（[]interface{}）原样透传到前端，
-    # 故 card / options / arrayItems 等附加字段不会在后端被裁掉。
-    VALID_CONFIG_TYPES = {
-        "input", "textarea", "select", "radio", "switch", "toggle",
-        "markdown", "array", "picture-upload", "picture", "image",
-    }
-    TYPE_SUGGESTIONS = {
-        "boolean": "toggle",
-        "color": 'input 并加 "card": "color"（渲染取色器）',
-        "code": "textarea",
-        "number": "select 或 input（模板中 |default:N|to_int）",
-    }
-    VALID_CARDS = {"color", "post"}
-    for item in config.get("customConfig", []) or []:
-        item_type = item.get("type", "")
-        card = item.get("card", "")
-        if card and card not in VALID_CARDS:
-            issues.append(Issue(
-                ERROR, "config.json", None,
-                f"customConfig '{item.get('name', '?')}' 的 card '{card}' GUI 不支持，"
-                f"仅支持 {'/'.join(sorted(VALID_CARDS))}（且只对 type: input 生效）"
-            ))
-        if item_type == "array" and not item.get("arrayItems"):
-            issues.append(Issue(
-                ERROR, "config.json", None,
-                f"customConfig '{item.get('name', '?')}' 的 type 'array' 缺少 arrayItems，面板将渲染空卡片"
-            ))
-        for sub in item.get("arrayItems") or []:
-            if sub.get("type") in ("textarea", "markdown", "array"):
-                issues.append(Issue(
-                    ERROR, "config.json", None,
-                    f"customConfig '{item.get('name', '?')}' 的 arrayItems 字段 '{sub.get('name', '?')}' "
-                    f"用了 {sub.get('type')}；数组子项只支持 input / select / toggle / switch / 图片类"
-                ))
-        if ENGINE_ALIASES.get(str(engine or "").lower()) == "jinja2" and item.get("name") in BUILTIN_THEME_CONFIG_KEYS:
-            issues.append(Issue(
-                WARN, "config.json", None,
-                f"customConfig '{item.get('name')}' 和站点内置字段同名：Jinja2 的 theme_config.{item.get('name')} "
-                f"会读到内置值，自定义值被遮住，请换个名字"
-            ))
-        if item_type in ("select", "radio") and not item.get("options"):
-            issues.append(Issue(
-                ERROR, "config.json", None,
-                f"customConfig '{item.get('name', '?')}' 的 type '{item_type}' 缺少 options，控件不会渲染"
-            ))
-        if item_type and item_type not in VALID_CONFIG_TYPES:
-            hint = TYPE_SUGGESTIONS.get(item_type, "/".join(sorted(VALID_CONFIG_TYPES)) + " 之一")
-            issues.append(Issue(
-                ERROR, "config.json", None,
-                f"customConfig '{item.get('name', '?')}' 的 type '{item_type}' GUI 不支持（面板控件空白），请改用 {hint}"
-            ))
+    issues.extend(_validate_fields(config.get("customConfig", []), engine))
 
     # --- Required templates ---
     templates_dir = os.path.join(theme_dir, "templates")
