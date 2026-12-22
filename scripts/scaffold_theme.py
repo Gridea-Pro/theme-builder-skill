@@ -352,6 +352,7 @@ JINJA2_TEMPLATES["pages/about"] = _d("""\
 """)
 
 JINJA2_TEMPLATES["partials/head"] = _d("""\
+    {# Agent 搜索声明由引擎注入。自定义提示可读取 theme_config.agentSearchEndpoint。 #}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
@@ -660,6 +661,7 @@ GO_TEMPLATES["pages/about"] = _go_page("关于 | {{ .ThemeConfig.SiteName }}", "
 """)
 
 GO_TEMPLATES["includes/head"] = _d("""\
+    {{/* Agent 搜索声明由引擎注入。自定义提示可读取 .ThemeConfig.AgentSearchEndpoint。 */}}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
@@ -971,6 +973,7 @@ EJS_TEMPLATES["pages/about"] = _ejs_page("关于 | <%= themeConfig.siteName %>",
 """, prefix="../")
 
 EJS_TEMPLATES["includes/head"] = _d("""\
+    <%# Agent 搜索声明由引擎注入。自定义提示可读取 themeConfig.agentSearchEndpoint。 %>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">

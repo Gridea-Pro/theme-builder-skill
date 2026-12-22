@@ -1,6 +1,7 @@
 {
   "_comment": "结构与 Gridea Pro 的 TemplateData JSON 一致（backend/internal/template/types.go）。render_test.py 按引擎把它组装成模板上下文；archives 由脚本按年份生成。",
   "themeConfig": {
+    "agentSearchEndpoint": "",
     "themeName": "mock-theme",
     "siteName": "空白博客",
     "siteDescription": "用于测试空状态的模拟博客",

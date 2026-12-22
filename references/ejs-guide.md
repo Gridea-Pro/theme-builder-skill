@@ -785,3 +785,11 @@ my-ejs-theme/
     <% if (item.text && item.url) { %><p><a href="<%= item.url %>"><%= item.text %></a></p><% } %>
 <% }) %>
 ```
+
+## 读取 Agent 搜索入口
+
+包含 [GEO 设置](seo-and-meta.md#8-geo-与-agent-搜索) 的版本提供 `themeConfig.agentSearchEndpoint`。仅在显示自定义提示时读取该值。以下示例按纯文本展示查询模板，不重复写入 head；关闭搜索时隐藏提示。
+
+```ejs
+<% if (themeConfig.agentSearchEndpoint) { %><code><%= themeConfig.agentSearchEndpoint %></code><% } %>
+```

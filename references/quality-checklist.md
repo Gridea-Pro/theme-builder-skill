@@ -18,6 +18,11 @@
 - [ ] 静态资源文件路径正确，`styles/`、`scripts/`、`images/` 目录下文件可访问
 - [ ] 模板引擎类型与 `config.json` 中 `engine` 声明一致（`jinja2` / `go` / `ejs`）
 
+### GEO 与搜索发现
+
+- [ ] 启用 Agent 搜索时，完整渲染后的每页 head 只有一个 `agent:endpoint`。核对首页、文章、独立页面、search-index.json、自动生成的 llms.txt 与默认 robots.txt 指向同一个可查询的服务。
+- [ ] 在不同托管线路按声明实际查询，检查 Markdown 返回的文章仍使用站点原网址。另查手写 robots.txt、静态 llms.txt、OpenAPI、脚本和外部服务中的旧地址。关闭搜索后没有主题残留声明。
+
 ### 渲染正确性
 
 - [ ] `validate_syntax.py` 零错误零警告

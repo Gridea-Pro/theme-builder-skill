@@ -80,6 +80,7 @@
 | 数据 | Jinja2 | Go Templates | EJS |
 |------|--------|--------------|-----|
 | 站点名称 | `config.siteName` | `.ThemeConfig.SiteName` | `themeConfig.siteName` |
+| Agent 检索模板（含 `?q={query}`，关闭为空，需 #183） | `theme_config.agentSearchEndpoint` | `.ThemeConfig.AgentSearchEndpoint` | `themeConfig.agentSearchEndpoint` |
 | 站点域名 | `config.domain` | `.ThemeConfig.Domain` | `themeConfig.domain` |
 | 页脚信息 | `theme_config.footerInfo\|safe` | `safeHTML .ThemeConfig.FooterInfo` | `<%- themeConfig.footerInfo %>` |
 | 头像 | `config.avatar` | `.Site.CustomConfig.avatar` | `site.customConfig.avatar` |

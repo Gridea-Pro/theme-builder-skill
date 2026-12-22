@@ -1,6 +1,7 @@
 {
   "_comment": "结构与 Gridea Pro 的 TemplateData JSON 一致（backend/internal/template/types.go）。render_test.py 按引擎把它组装成模板上下文；archives 由脚本按年份生成。",
   "themeConfig": {
+    "agentSearchEndpoint": "https://agent.example.org/find?q={query}",
     "themeName": "mock-theme",
     "siteName": "测试博客",
     "siteDescription": "这是一个用于测试 Gridea 主题渲染的模拟博客站点",
